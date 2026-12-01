@@ -5,7 +5,7 @@ import { LoadingSpinner } from './components/shared/LoadingSpinner';
 import { DateRangeFilter } from './components/shared/DateRangeFilter';
 import { DistrictFilter } from './components/shared/DistrictFilter';
 import { FacilityFilter } from './components/shared/FacilityFilter';
-import { authEnabled, logout } from './auth/keycloak';
+import { authEnabled, getUsername, logout } from './auth/keycloak';
 import { MenusError, NoAccess } from './components/layout/AccessScreens';
 import { useMenuAccess } from './hooks/useMenuAccess';
 import { isAllowed } from './utils/menuAccess';
@@ -26,6 +26,7 @@ const Intelligence = lazy(() => import('./pages/Intelligence'));
 
 export function App() {
   const access = useMenuAccess();
+  const username = getUsername();
   const { pathname } = useLocation();
   // Filters query data pages: show them only where pages can be shown at all.
   const showPages = access.mode === 'open' || access.mode === 'ready';
@@ -57,6 +58,11 @@ export function App() {
           )}
           {authEnabled && (
             <div className="flex items-center gap-3 border-l border-blue-400/50 pl-4">
+              {username && (
+                <span className="text-sm text-blue-100" title={username}>
+                  Signed in as <span className="font-semibold text-white">{username}</span>
+                </span>
+              )}
               <button
                 type="button"
                 onClick={() => logout()}

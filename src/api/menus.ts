@@ -10,9 +10,9 @@ export interface MyMenu {
 
 /**
  * The signed-in user's Insights menus, from the admin console's catalog (Milestone 10). Answered by
- * cce-admin-service from the user's DATABASE roles, so a change an admin makes shows on the next call. Goes through the
+ * cce-admin-service from the roles Keycloak holds for the user right now (not the token's copy), so a change an admin makes shows on the next call. Goes through the
  * gateway (`/admin/**`) in a deployment, and the Vite proxy for `/admin/v1` in local dev. Errors surface as ApiError:
- * 403 = no matching user in the admin console (or not active) — the caller shows "No access".
+ * 403 = the user is unknown to Keycloak or disabled — the caller shows "No access".
  */
 export async function getMyMenus(): Promise<MyMenu[]> {
   const res = await fetch(`${BASE_URL}/admin/v1/me/menus?console=INSIGHTS`, { headers: authHeaders() });

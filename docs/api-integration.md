@@ -142,7 +142,7 @@ export function logout(): void;             // redirect → origin + '/insights'
 { "data": [ { "id": "…", "label": "Dashboard", "path": "/", "icon": "ChartBarIcon" } ] }
 ```
 
-The list is the union of the menus of every role the user holds, active menus only, in the saved order. It is read from the database on every call, so a change an admin makes shows on the next request (the app re-checks when the browser tab regains focus). Errors: `401` (token), `403` (no matching user in the admin console's `users` table, or not active) → the "No access" screen; `5xx` / network → an error with Retry. The hook `useMyMenus()` (TanStack Query) wraps it; the call is not made when auth is disabled.
+The list is the union of the menus of every role the user holds, active menus only, in the saved order. The admin service reads the user's roles from Keycloak (not from the token) and the role → menu settings from its database on every call, so a change an admin makes shows on the next request (the app re-checks when the browser tab regains focus). Errors: `401` (token), `403` (the token's user is unknown to Keycloak or disabled) and an empty list (no console role with Insights menus) → the "No access" screen; `5xx` / network → an error with Retry. The hook `useMyMenus()` (TanStack Query) wraps it; the call is not made when auth is disabled.
 
 
 ---

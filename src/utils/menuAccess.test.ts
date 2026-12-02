@@ -1,5 +1,57 @@
 import { describe, expect, it } from 'vitest';
-import { GOVERNED_PATHS, governingPath, isAllowed, visibleMenus } from './menuAccess';
+import { GOVERNED_PATHS, INSIGHTS_MENUS, governingPath, isAllowed, menusForKeys } from './menuAccess';
+import { isKnownIcon } from './menuIcons';
+
+describe('INSIGHTS_MENUS — the fixed page list', () => {
+  it('holds the seven Insights pages, in sidebar order, with their keys and paths', () => {
+    expect(INSIGHTS_MENUS.map((m) => [m.key, m.label, m.path])).toEqual([
+      ['dashboard', 'Dashboard', '/'],
+      ['facilities', 'Facilities', '/facilities'],
+      ['compliance', 'Compliance', '/compliance'],
+      ['deviations', 'Deviations', '/deviations'],
+      ['patients', 'Patients', '/compliance/patients'],
+      ['events', 'Events', '/events'],
+      ['ingestion', 'Ingestion', '/ingestion'],
+    ]);
+  });
+
+  it('keys and paths are unique, and every icon can be drawn', () => {
+    expect(new Set(INSIGHTS_MENUS.map((m) => m.key)).size).toBe(INSIGHTS_MENUS.length);
+    expect(new Set(INSIGHTS_MENUS.map((m) => m.path)).size).toBe(INSIGHTS_MENUS.length);
+    for (const m of INSIGHTS_MENUS) expect(isKnownIcon(m.icon), m.icon).toBe(true);
+  });
+
+  it('the governed paths are exactly the pages\' paths', () => {
+    expect(GOVERNED_PATHS).toEqual(INSIGHTS_MENUS.map((m) => m.path));
+  });
+});
+
+describe('menusForKeys — which pages a token\'s keys give', () => {
+  const labels = (keys: string[]) => menusForKeys(keys).map((m) => m.label);
+
+  it('gives the pages in the fixed order, whatever order the token lists them in', () => {
+    expect(labels(['ingestion', 'dashboard', 'events'])).toEqual(['Dashboard', 'Events', 'Ingestion']);
+  });
+
+  it('gives all seven for all seven keys', () => {
+    expect(labels(['patients', 'ingestion', 'events', 'deviations', 'compliance', 'facilities', 'dashboard'])).toEqual([
+      'Dashboard', 'Facilities', 'Compliance', 'Deviations', 'Patients', 'Events', 'Ingestion',
+    ]);
+  });
+
+  it('ignores keys this app has no page for (e.g. the admin console\'s), and duplicates', () => {
+    expect(labels(['admin-users', 'brand-new', 'facilities', 'facilities'])).toEqual(['Facilities']);
+  });
+
+  it('is case-sensitive: a key must match exactly', () => {
+    expect(labels(['Dashboard', 'DASHBOARD'])).toEqual([]);
+  });
+
+  it('no keys, or only unknown ones, gives no pages', () => {
+    expect(menusForKeys([])).toEqual([]);
+    expect(menusForKeys(['admin-protocols'])).toEqual([]);
+  });
+});
 
 describe('governingPath — which sidebar menu a page belongs to', () => {
   it('maps each sidebar page to itself', () => {
@@ -72,16 +124,5 @@ describe('isAllowed', () => {
   it('a user with no menus can open only the ungoverned pages', () => {
     expect(isAllowed('/', [])).toBe(false);
     expect(isAllowed('/exports', [])).toBe(true);
-  });
-});
-
-describe('visibleMenus', () => {
-  it('keeps only menus this app has a page for, in the given order', () => {
-    const menus = [
-      { path: '/events', label: 'Events' },
-      { path: '/brand-new', label: 'Brand new' },
-      { path: '/', label: 'Dashboard' },
-    ];
-    expect(visibleMenus(menus).map((m) => m.label)).toEqual(['Events', 'Dashboard']);
   });
 });

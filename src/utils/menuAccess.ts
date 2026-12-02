@@ -1,21 +1,45 @@
 /**
- * Which menu governs which page, for the role-aware sidebar (Milestone 10).
+ * The Insights pages a user may be given, and which page governs which address, for the role-aware sidebar.
  *
+ * Keycloak decides WHICH pages a person may see: each page is a client role `menu-<key>` (see `MENU_ROLES_CLIENT` in
+ * `auth/keycloak.ts`), and a person's console roles are composite roles containing those menu roles. This list decides
+ * how the pages LOOK: label, path, icon and order are fixed here, in code, and change only with a release.
+ * A key in the token that is not in this list is ignored (a page this app doesn't have would be a dead link).
+ */
+export interface InsightsMenu {
+  /** The page key: the Keycloak role is `menu-<key>`. */
+  key: string;
+  label: string;
+  path: string;
+  /** A Heroicons outline name drawn by `MenuIcon`. */
+  icon: string;
+}
+
+/** The Insights pages, in sidebar order (position in this list = position in the sidebar). */
+export const INSIGHTS_MENUS: readonly InsightsMenu[] = [
+  { key: 'dashboard', label: 'Dashboard', path: '/', icon: 'ChartBarIcon' },
+  { key: 'facilities', label: 'Facilities', path: '/facilities', icon: 'BuildingOffice2Icon' },
+  { key: 'compliance', label: 'Compliance', path: '/compliance', icon: 'ClipboardDocumentCheckIcon' },
+  { key: 'deviations', label: 'Deviations', path: '/deviations', icon: 'ExclamationTriangleIcon' },
+  { key: 'patients', label: 'Patients', path: '/compliance/patients', icon: 'ClipboardDocumentCheckIcon' },
+  { key: 'events', label: 'Events', path: '/events', icon: 'SignalIcon' },
+  { key: 'ingestion', label: 'Ingestion', path: '/ingestion', icon: 'CogIcon' },
+];
+
+/** The pages a user holding `keys` may see, in the fixed sidebar order, whatever order the token lists them in. */
+export function menusForKeys(keys: readonly string[]): InsightsMenu[] {
+  const held = new Set(keys);
+  return INSIGHTS_MENUS.filter((m) => held.has(m.key));
+}
+
+/**
  * Only the seven sidebar paths are governed. A page belongs to the LONGEST of them that prefixes its path
  * ("/" only matches the exact root), so `/compliance/protocols/:id` belongs to Compliance and
  * `/compliance/patients/:id` to Patients — not to Compliance. A page that no sidebar path prefixes
  * (/practitioners, /intelligence, /exports) has no menu entry and stays open to every signed-in user.
  * This is the soft control (what is shown); the data behind each page is still protected at the gateway.
  */
-export const GOVERNED_PATHS = [
-  '/',
-  '/facilities',
-  '/compliance',
-  '/deviations',
-  '/compliance/patients',
-  '/events',
-  '/ingestion',
-] as const;
+export const GOVERNED_PATHS: readonly string[] = INSIGHTS_MENUS.map((m) => m.path);
 
 const trim = (p: string) => (p.length > 1 ? p.replace(/\/+$/, '') : p) || '/';
 
@@ -37,9 +61,4 @@ export function governingPath(pathname: string): string | null {
 export function isAllowed(pathname: string, allowedPaths: readonly string[]): boolean {
   const governing = governingPath(pathname);
   return governing === null || allowedPaths.includes(governing);
-}
-
-/** The menus this app has a page for, in the order given (a menu with no page here would be a dead link). */
-export function visibleMenus<T extends { path: string }>(menus: readonly T[]): T[] {
-  return menus.filter((m) => (GOVERNED_PATHS as readonly string[]).includes(m.path));
 }

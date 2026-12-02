@@ -73,6 +73,7 @@ VITE_AUTH_ENABLED=false
 VITE_KEYCLOAK_URL=
 VITE_KEYCLOAK_REALM=cce
 VITE_KEYCLOAK_CLIENT_ID=cce-insights-ui
+VITE_MENU_ROLES_CLIENT=cce-insights-ui
 VITE_AUTH_TOKEN=
 
 VITE_POLLING_INTERVAL=60000
@@ -88,7 +89,9 @@ VITE_AUTH_ENABLED=true
 VITE_KEYCLOAK_URL=http://localhost:8081
 ```
 
-Also needed locally: the Keycloak client `cce-insights-ui` must allow the redirect `http://localhost:3001/*`; the admin service must be running (the dev proxy sends `/admin/v1` to `localhost:8085`) and the insights service on the port the `/v1/insights` proxy targets (`8093`). The user you sign in as needs a console role that has Insights menus (give it on the admin console's **Users** screen); with none, or if the account is disabled, you get "No access". Keycloak's single sign-on is shared with the admin console: to try another user, sign out of Keycloak or use a private window. With `VITE_AUTH_ENABLED` unset or `false` nothing changes: no login, all 7 links.
+Also needed locally: the Keycloak client `cce-insights-ui` must allow the redirect `http://localhost:3001/*`, and the insights service must run on the port the `/v1/insights` proxy targets (`8093`). The admin service is **not** needed for the sidebar: the pages come from the login token (the user's `menu-*` client roles on `cce-insights-ui`, at `resource_access["cce-insights-ui"].roles`). The user you sign in as needs a console role whose composite holds Insights menu roles (give the role on the admin console's **Users** screen, tick its pages on the Role → Menus tab); with none you get "No access". A menu change shows after the next token renewal (about 5 minutes once the realm's access token lifespan is 300 s), at once if you sign in again or switch back to the tab. Keycloak's single sign-on is shared with the admin console: to try another user, sign out of Keycloak or use a private window. With `VITE_AUTH_ENABLED` unset or `false` nothing changes: no login, all 7 links.
+
+To sign in through a test copy of the client while the menu roles stay on `cce-insights-ui`, set only the login client: `VITE_KEYCLOAK_CLIENT_ID=cce-insights-ui-menus` (the copy needs *Full scope allowed*, so its tokens carry `cce-insights-ui`'s roles). `VITE_MENU_ROLES_CLIENT` names the client whose roles are read; change it only if the menu roles are on another client. To see which menu roles a user's token carries, use Keycloak's client scope **Evaluate** → *Generated access token* for that user.
 
 ### 2.4 Start Development Server
 
@@ -119,7 +122,8 @@ are passed as `--build-arg` values (see §8), so the deployed bundle is baked pe
 | `VITE_AUTH_ENABLED` | `false` | Enable Keycloak OIDC login (Authorization Code + PKCE). When `false`, the auth path is inert and the app runs unauthenticated. |
 | `VITE_KEYCLOAK_URL` | _(empty)_ | Keycloak base URL. When empty, derived from `window.location.origin + '/auth'`. Set only to point at a remote/fixed Keycloak. |
 | `VITE_KEYCLOAK_REALM` | `cce` | Keycloak realm. |
-| `VITE_KEYCLOAK_CLIENT_ID` | `cce-insights-ui` | Public Keycloak client id. |
+| `VITE_KEYCLOAK_CLIENT_ID` | `cce-insights-ui` | Public Keycloak client id (the client the login goes through). |
+| `VITE_MENU_ROLES_CLIENT` | `cce-insights-ui` | Keycloak client whose `menu-<key>` client roles hold the Insights pages, read from the access token at `resource_access["<this client>"].roles`. Separate from the login client so a test copy can be used for login. |
 | `VITE_AUTH_TOKEN` | _(empty)_ | Static Bearer token fallback for local testing without an interactive login. |
 | `VITE_ROUTER_BASE` | `/` (dev) | SPA router base path (`src/main.tsx`). The Docker image bakes `/insights`. |
 | `VITE_POLLING_INTERVAL` | `60000` | Auto-refresh interval in milliseconds. `0` to disable. |
@@ -335,12 +339,14 @@ ARG VITE_AUTH_ENABLED="false"
 ARG VITE_KEYCLOAK_URL=""
 ARG VITE_KEYCLOAK_REALM="cce"
 ARG VITE_KEYCLOAK_CLIENT_ID="cce-insights-ui"
+ARG VITE_MENU_ROLES_CLIENT="cce-insights-ui"
 ARG VITE_ROUTER_BASE="/insights"
 ENV VITE_API_BASE_URL=$VITE_API_BASE_URL \
     VITE_AUTH_ENABLED=$VITE_AUTH_ENABLED \
     VITE_KEYCLOAK_URL=$VITE_KEYCLOAK_URL \
     VITE_KEYCLOAK_REALM=$VITE_KEYCLOAK_REALM \
     VITE_KEYCLOAK_CLIENT_ID=$VITE_KEYCLOAK_CLIENT_ID \
+    VITE_MENU_ROLES_CLIENT=$VITE_MENU_ROLES_CLIENT \
     VITE_ROUTER_BASE=$VITE_ROUTER_BASE
 RUN npm run build
 

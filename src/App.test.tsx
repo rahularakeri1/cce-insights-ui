@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 
 // Shared, hoisted so the vi.mock factories below can use them.
@@ -7,8 +7,9 @@ const h = vi.hoisted(() => {
   const state = {
     auth: true,
     username: undefined as string | undefined,
-    menus: { data: undefined as unknown, isLoading: false, isFetching: false, error: null as unknown },
-    refetch: undefined as unknown as ReturnType<typeof import('vitest').vi.fn>,
+    /** The page keys in the current token (the user's `menu-*` roles without the prefix). */
+    keys: [] as readonly string[],
+    listeners: new Set<() => void>(),
     logout: undefined as unknown as ReturnType<typeof import('vitest').vi.fn>,
   };
   const stubPage = (text: string) => () => {
@@ -27,10 +28,12 @@ vi.mock('./auth/keycloak', () => ({
   logout: (...a: unknown[]) => (h.state.logout as unknown as (...x: unknown[]) => void)(...a),
   getToken: () => undefined,
   getUsername: () => h.state.username,
+  getMenuKeys: () => h.state.keys,
+  subscribeToken: (listener: () => void) => {
+    h.state.listeners.add(listener);
+    return () => h.state.listeners.delete(listener);
+  },
   initAuth: async () => {},
-}));
-vi.mock('./hooks/useMyMenus', () => ({
-  useMyMenus: () => ({ ...h.state.menus, refetch: h.state.refetch }),
 }));
 vi.mock('./pages/Dashboard', () => ({ default: h.stubPage('Dashboard page') }));
 vi.mock('./pages/ComplianceOverview', () => ({ default: h.stubPage('ComplianceOverview page') }));
@@ -49,23 +52,20 @@ vi.mock('./components/shared/FacilityFilter', () => ({ FacilityFilter: h.stubPag
 vi.mock('./components/shared/DateRangeFilter', () => ({ DateRangeFilter: h.stubPage('date-filter') }));
 
 import { App } from './App';
-import { ApiError } from './api/client';
 
-const menu = (path: string, label: string, icon: string | null = 'ChartBarIcon') => ({ id: `id-${path}`, label, path, icon });
-const ALL = [
-  menu('/', 'Dashboard', 'ChartBarIcon'),
-  menu('/facilities', 'Facilities', 'BuildingOffice2Icon'),
-  menu('/compliance', 'Compliance', 'ClipboardDocumentCheckIcon'),
-  menu('/deviations', 'Deviations', 'ExclamationTriangleIcon'),
-  menu('/compliance/patients', 'Patients', 'ClipboardDocumentCheckIcon'),
-  menu('/events', 'Events', 'SignalIcon'),
-  menu('/ingestion', 'Ingestion', 'CogIcon'),
-];
+const ALL_KEYS = ['dashboard', 'facilities', 'compliance', 'deviations', 'patients', 'events', 'ingestion'];
+const ALL_LABELS = ['Dashboard', 'Facilities', 'Compliance', 'Deviations', 'Patients', 'Events', 'Ingestion'];
 
-const setMenus = (m: Partial<typeof state.menus>) => {
-  state.menus = { data: undefined, isLoading: false, isFetching: false, error: null, ...m };
+/** The signed-in user's token holds these page keys. */
+const user = (keys: string[]) => {
+  state.keys = keys;
 };
-const user = (menus: ReturnType<typeof menu>[]) => setMenus({ data: menus });
+/** Keycloak renewed the token and the new one holds these keys. */
+const tokenRenewed = (keys: string[]) =>
+  act(() => {
+    state.keys = keys;
+    for (const listener of [...state.listeners]) listener();
+  });
 
 function Where() {
   return <div data-testid="where">{useLocation().pathname}</div>;
@@ -85,29 +85,40 @@ const where = () => screen.getByTestId('where').textContent;
 beforeEach(() => {
   state.username = undefined;
   state.auth = true;
-  state.refetch = vi.fn();
   state.logout = vi.fn();
-  setMenus({});
+  state.listeners.clear();
+  user([]);
 });
 
-describe('App — role-aware sidebar (Milestone 10)', () => {
-  it('SUPER_ADMIN (all seven menus) sees them all, in the saved order, and the page', async () => {
-    user(ALL);
+describe('App — sidebar from the token\'s menu roles', () => {
+  it('SUPER_ADMIN (all seven keys) sees them all, in the fixed order, and the page', async () => {
+    user([...ALL_KEYS].reverse());
     renderAt('/');
-    expect(links()).toEqual(['Dashboard', 'Facilities', 'Compliance', 'Deviations', 'Patients', 'Events', 'Ingestion']);
+    expect(links()).toEqual(ALL_LABELS);
     expect(await screen.findByText('Dashboard page')).toBeInTheDocument();
     expect(screen.getByText('district-filter')).toBeInTheDocument();
   });
 
-  it('FACILITY_ADMIN (Dashboard only) sees only Dashboard', async () => {
-    user([menu('/', 'Dashboard')]);
+  it('FACILITY_ADMIN (dashboard, facilities) sees only those two', async () => {
+    user(['facilities', 'dashboard']);
     renderAt('/');
-    expect(links()).toEqual(['Dashboard']);
+    expect(links()).toEqual(['Dashboard', 'Facilities']);
     expect(await screen.findByText('Dashboard page')).toBeInTheDocument();
   });
 
+  it('labels, paths and icons come from the fixed list in code', () => {
+    user(['events', 'dashboard']);
+    renderAt('/');
+    const items = within(nav()).getAllByRole('link');
+    expect(items.map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
+      ['Dashboard', '/'],
+      ['Events', '/events'],
+    ]);
+    expect(items.every((a) => a.querySelector('svg') !== null)).toBe(true);
+  });
+
   it('typing a page the user has no menu for redirects to their first allowed page', async () => {
-    user([menu('/', 'Dashboard')]);
+    user(['dashboard']);
     renderAt('/events');
     expect(where()).toBe('/');
     expect(await screen.findByText('Dashboard page')).toBeInTheDocument();
@@ -115,39 +126,39 @@ describe('App — role-aware sidebar (Milestone 10)', () => {
   });
 
   it('an unknown address (e.g. /insights locally) goes to the first allowed page, not a blank screen', async () => {
-    user([menu('/', 'Dashboard'), menu('/facilities', 'Facilities')]);
+    user(['dashboard', 'facilities']);
     renderAt('/insights');
     expect(where()).toBe('/');
     expect(await screen.findByText('Dashboard page')).toBeInTheDocument();
   });
 
   it('a user without Dashboard who opens the root lands on their first menu', async () => {
-    user([menu('/events', 'Events', 'SignalIcon'), menu('/ingestion', 'Ingestion', 'CogIcon')]);
+    user(['ingestion', 'events']);
     renderAt('/');
     expect(where()).toBe('/events');
     expect(await screen.findByText('EventVolume page')).toBeInTheDocument();
   });
 
   it('Patients does not unlock Compliance, and Compliance does not unlock Patients', async () => {
-    user([menu('/compliance/patients', 'Patients')]);
+    user(['patients']);
     const first = renderAt('/compliance');
     expect(where()).toBe('/compliance/patients');
     first.unmount();
 
-    user([menu('/compliance', 'Compliance')]);
+    user(['compliance']);
     renderAt('/compliance/patients/p-1');
     expect(where()).toBe('/compliance');
   });
 
   it('a detail page follows its parent menu', async () => {
-    user([menu('/compliance', 'Compliance')]);
+    user(['compliance']);
     renderAt('/compliance/protocols/abc');
     expect(where()).toBe('/compliance/protocols/abc');
     expect(await screen.findByText('ProtocolAnalytics page')).toBeInTheDocument();
   });
 
   it('pages with no menu entry stay open to a user with a single menu', async () => {
-    user([menu('/', 'Dashboard')]);
+    user(['dashboard']);
     for (const [path, text] of [
       ['/practitioners', 'PractitionerAnalytics page'],
       ['/intelligence', 'Intelligence page'],
@@ -160,30 +171,59 @@ describe('App — role-aware sidebar (Milestone 10)', () => {
     }
   });
 
-  it('follows the catalog: renamed labels and a new order are shown as given', async () => {
-    user([menu('/events', 'Event volume', 'SignalIcon'), menu('/', 'Home', 'HomeIcon')]);
-    renderAt('/events');
-    expect(links()).toEqual(['Event volume', 'Home']);
-  });
-
-  it('a menu this app has no page for is not shown and never becomes the redirect target', async () => {
-    user([menu('/brand-new', 'Brand new'), menu('/events', 'Events', 'SignalIcon')]);
+  it('a key this app has no page for is not shown and never becomes the redirect target', async () => {
+    user(['brand-new', 'events']);
     renderAt('/');
     expect(links()).toEqual(['Events']);
     expect(where()).toBe('/events');
   });
 
-  it('draws each saved icon beside its link', async () => {
-    user([menu('/', 'Dashboard', 'ChartBarIcon'), menu('/events', 'Events', null)]);
-    renderAt('/');
-    expect(within(nav()).getByRole('link', { name: 'Dashboard' }).querySelector('svg')).not.toBeNull();
-    expect(within(nav()).getByRole('link', { name: 'Events' }).querySelector('svg')).toBeNull();
+  describe('when the token is renewed', () => {
+    it('a menu added to the role appears without a reload', () => {
+      user(['dashboard']);
+      renderAt('/');
+      expect(links()).toEqual(['Dashboard']);
+
+      tokenRenewed(['dashboard', 'events']);
+      expect(links()).toEqual(['Dashboard', 'Events']);
+    });
+
+    it('a menu removed from the role disappears, and the user is moved off that page', async () => {
+      user(['dashboard', 'events']);
+      renderAt('/events');
+      expect(await screen.findByText('EventVolume page')).toBeInTheDocument();
+
+      tokenRenewed(['dashboard']);
+      expect(links()).toEqual(['Dashboard']);
+      expect(where()).toBe('/');
+      expect(await screen.findByText('Dashboard page')).toBeInTheDocument();
+    });
+
+    it('losing every menu shows "No access"; getting one back shows the page again', async () => {
+      user(['dashboard']);
+      renderAt('/');
+      tokenRenewed([]);
+      expect(screen.getByRole('heading', { name: /No access to CCE Insights/ })).toBeInTheDocument();
+      expect(links()).toEqual([]);
+
+      tokenRenewed(['dashboard']);
+      expect(screen.queryByRole('heading', { name: /No access to CCE Insights/ })).not.toBeInTheDocument();
+      expect(await screen.findByText('Dashboard page')).toBeInTheDocument();
+    });
+
+    it('stops listening once the app is gone', () => {
+      user(['dashboard']);
+      const r = renderAt('/');
+      expect(state.listeners.size).toBeGreaterThan(0);
+      r.unmount();
+      expect(state.listeners.size).toBe(0);
+    });
   });
 
   describe('who is signed in', () => {
     it('shows the username beside Sign out, on a normal page', () => {
       state.username = 'qwerty';
-      user([menu('/', 'Dashboard', 'ChartBarIcon')]);
+      user(['dashboard']);
       renderAt('/');
       expect(screen.getByText('qwerty')).toBeInTheDocument();
       expect(screen.getByText(/Signed in as/)).toBeInTheDocument();
@@ -198,7 +238,7 @@ describe('App — role-aware sidebar (Milestone 10)', () => {
 
     it('shows nothing when the token has no username', () => {
       state.username = undefined;
-      user([menu('/', 'Dashboard', 'ChartBarIcon')]);
+      user(['dashboard']);
       renderAt('/');
       expect(screen.queryByText(/Signed in as/)).not.toBeInTheDocument();
     });
@@ -212,7 +252,7 @@ describe('App — role-aware sidebar (Milestone 10)', () => {
   });
 
   describe('when there is nothing to show', () => {
-    it('a user with no menus gets "No access" with Sign out, no entries and no data page or filters', async () => {
+    it('a token with no menu key gets "No access" with Sign out, no entries and no data page or filters', async () => {
       user([]);
       renderAt('/');
       expect(screen.getByRole('heading', { name: /No access to CCE Insights/ })).toBeInTheDocument();
@@ -225,55 +265,26 @@ describe('App — role-aware sidebar (Milestone 10)', () => {
       expect(state.logout).toHaveBeenCalled();
     });
 
-    it('a 403 (the admin console has no such user) is the same: an answer, not an error to retry', async () => {
-      setMenus({ error: new ApiError(403, { code: 'FORBIDDEN', message: 'Access denied' }) });
-      renderAt('/');
-      expect(screen.getByRole('heading', { name: /No access to CCE Insights/ })).toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
-    });
-
-    it('only menus this app has no page for also means no access', async () => {
-      user([menu('/brand-new', 'Brand new')]);
+    it('only keys this app has no page for (e.g. the admin console\'s) also means no access', async () => {
+      user(['admin-users', 'admin-roles']);
       renderAt('/');
       expect(screen.getByRole('heading', { name: /No access to CCE Insights/ })).toBeInTheDocument();
     });
 
-    it('while the menus load there is a spinner and no sidebar entries — never the wrong list', async () => {
-      setMenus({ isLoading: true });
-      const { container } = renderAt('/');
-      expect(links()).toEqual([]);
-      expect(nav()).toHaveAttribute('aria-busy', 'true');
-      expect(container.querySelector('.animate-spin')).not.toBeNull();
-      expect(screen.queryByText('Dashboard page')).not.toBeInTheDocument();
-    });
-
-    it('a failed call shows an error with Retry (in the sidebar and the page), and Retry asks again', async () => {
-      setMenus({ error: new ApiError(500, { code: 'INTERNAL', message: 'boom' }) });
+    it('there is no loading or error state: nothing is fetched', () => {
+      user(['dashboard']);
       renderAt('/');
-      expect(links()).toEqual([]);
-      const retries = screen.getAllByRole('button', { name: 'Retry' });
-      expect(retries).toHaveLength(2);
-      expect(screen.getByRole('heading', { name: 'Could not load your menus' })).toBeInTheDocument();
-      expect(screen.queryByText('Dashboard page')).not.toBeInTheDocument();
-
-      fireEvent.click(retries[1]);
-      expect(state.refetch).toHaveBeenCalledTimes(1);
-    });
-
-    it('a background refresh that fails keeps the menus already on screen', async () => {
-      setMenus({ data: [menu('/', 'Dashboard')], error: new ApiError(500, { code: 'INTERNAL', message: 'boom' }) });
-      renderAt('/');
-      expect(links()).toEqual(['Dashboard']);
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
     });
   });
 
   describe('auth off (local demo): unchanged', () => {
-    it('shows all seven links and every page, ignoring any menus data', async () => {
+    it('shows all seven links and every page, ignoring any menu keys', async () => {
       state.auth = false;
-      user([menu('/', 'Dashboard')]); // would restrict the user if auth were on
+      user(['dashboard']); // would restrict the user if auth were on
       renderAt('/events');
-      expect(links()).toEqual(['Dashboard', 'Facilities', 'Compliance', 'Deviations', 'Patients', 'Events', 'Ingestion']);
+      expect(links()).toEqual(ALL_LABELS);
       expect(where()).toBe('/events');
       expect(await screen.findByText('EventVolume page')).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'Sign out' })).not.toBeInTheDocument();
@@ -281,7 +292,7 @@ describe('App — role-aware sidebar (Milestone 10)', () => {
   });
 
   it('shows Sign out in the header whenever auth is on', async () => {
-    user(ALL);
+    user(ALL_KEYS);
     renderAt('/');
     expect(screen.getByRole('button', { name: 'Sign out' })).toBeInTheDocument();
   });

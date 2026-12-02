@@ -84,20 +84,20 @@ lost its "Search Facility" free-text box, now redundant with the global picker.
 ## 0b. Role-aware sidebar (Milestone 10)
 
 ```
- FACILITY_ADMIN (holds Dashboard only)          SUPER_ADMIN (holds all 7)         User with no menus
+ FACILITY_ADMIN (Dashboard, Facilities)         SUPER_ADMIN (all 7)               User with no menus
 ┌────────────────────┐                         ┌────────────────────┐            ┌────────────────────────────┐
 │ CCE Insights       │                         │ CCE Insights       │            │  No access to CCE Insights │
 │  ▣ Dashboard       │                         │  ▣ Dashboard       │            │  Your role has no pages.   │
-│                    │                         │  ▤ Facilities  …   │            │  Ask an administrator.     │
+│  ▤ Facilities      │                         │  ▤ Facilities  …   │            │  Ask an administrator.     │
 └────────────────────┘                         └────────────────────┘            │          [ Sign out ]      │
                                                                                    └────────────────────────────┘
- Menus failed to load:  "Could not load your menus"  [ Retry ]   (sidebar empty; never the wrong list)
 ```
 
-- The sidebar shows the user's own menus, in the order set on the admin console's **Menus** screen, each with its saved icon. Deactivated menus are not shown.
+- The sidebar shows the pages the user's login token holds (their `menu-*` roles in Keycloak), always in the fixed order (Dashboard, Facilities, Compliance, Deviations, Patients, Events, Ingestion), with the label and icon fixed in this app's code. There is no loading or error state for the menus: nothing is fetched.
+- A change to a role's pages shows after the user's next token renewal (about 5 minutes once the realm's access token lifespan is 300 s), at once after signing in again or on returning to the browser tab. If the page on screen was taken away, the user is moved to their first remaining page.
 - Typing a URL the user has no menu for redirects to their first allowed page. Detail pages follow their parent menu (rules in [architecture-overview.md](architecture-overview.md#role-aware-sidebar-milestone-10)); Practitioners, Intelligence and Exports stay open.
 - Local demo mode (auth off) is unchanged: all 7 links.
-- **Who is signed in:** the top-right of the header shows `Signed in as <username>` (the Keycloak `preferred_username`) beside **Sign out**, on every page and on the "No access" / error screens too, so it is always clear which account is looking at the data. Nothing is shown when auth is off (local demo) or the token has no username.
+- **Who is signed in:** the top-right of the header shows `Signed in as <username>` (the Keycloak `preferred_username`) beside **Sign out**, on every page and on the "No access" screen too, so it is always clear which account is looking at the data. Nothing is shown when auth is off (local demo) or the token has no username.
 
 ## Table of Contents
 

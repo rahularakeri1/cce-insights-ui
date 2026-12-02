@@ -6,7 +6,7 @@ import { DateRangeFilter } from './components/shared/DateRangeFilter';
 import { DistrictFilter } from './components/shared/DistrictFilter';
 import { FacilityFilter } from './components/shared/FacilityFilter';
 import { authEnabled, getUsername, logout } from './auth/keycloak';
-import { MenusError, NoAccess } from './components/layout/AccessScreens';
+import { NoAccess } from './components/layout/AccessScreens';
 import { useMenuAccess } from './hooks/useMenuAccess';
 import { isAllowed } from './utils/menuAccess';
 import mohLogo from './assets/rwanda-national-coat-of-arms.png';
@@ -33,11 +33,7 @@ export function App() {
 
   return (
     <div className="flex min-h-screen bg-gray-50">
-      <Sidebar
-        items={access.mode === 'ready' ? access.items : access.mode === 'open' ? undefined : []}
-        status={access.mode === 'loading' ? 'loading' : access.mode === 'error' ? 'error' : 'ready'}
-        onRetry={access.mode === 'error' ? access.retry : undefined}
-      />
+      <Sidebar items={access.mode === 'ready' ? access.items : access.mode === 'open' ? undefined : []} />
       <div className="ml-56 flex-1">
         <header className="sticky top-0 z-20 flex items-center justify-between gap-4 bg-[#1d5fae] px-6 py-2.5">
           <div className="flex items-center gap-3">
@@ -75,8 +71,6 @@ export function App() {
           </div>
         </header>
         <main className="p-6">
-          {access.mode === 'loading' && <LoadingSpinner />}
-          {access.mode === 'error' && <MenusError onRetry={access.retry} retrying={access.retrying} />}
           {access.mode === 'none' && <NoAccess />}
           {access.mode === 'ready' && !isAllowed(pathname, access.allowed) && <Navigate to={access.first} replace />}
           {(access.mode === 'open' || (access.mode === 'ready' && isAllowed(pathname, access.allowed))) && (

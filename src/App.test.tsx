@@ -6,6 +6,7 @@ import { MemoryRouter, useLocation } from 'react-router-dom';
 const h = vi.hoisted(() => {
   const state = {
     auth: true,
+    username: undefined as string | undefined,
     menus: { data: undefined as unknown, isLoading: false, isFetching: false, error: null as unknown },
     refetch: undefined as unknown as ReturnType<typeof import('vitest').vi.fn>,
     logout: undefined as unknown as ReturnType<typeof import('vitest').vi.fn>,
@@ -25,7 +26,7 @@ vi.mock('./auth/keycloak', () => ({
   },
   logout: (...a: unknown[]) => (h.state.logout as unknown as (...x: unknown[]) => void)(...a),
   getToken: () => undefined,
-  getUsername: () => undefined,
+  getUsername: () => h.state.username,
   initAuth: async () => {},
 }));
 vi.mock('./hooks/useMyMenus', () => ({
@@ -82,6 +83,7 @@ const links = () => within(nav()).queryAllByRole('link').map((a) => a.textConten
 const where = () => screen.getByTestId('where').textContent;
 
 beforeEach(() => {
+  state.username = undefined;
   state.auth = true;
   state.refetch = vi.fn();
   state.logout = vi.fn();
@@ -176,6 +178,37 @@ describe('App — role-aware sidebar (Milestone 10)', () => {
     renderAt('/');
     expect(within(nav()).getByRole('link', { name: 'Dashboard' }).querySelector('svg')).not.toBeNull();
     expect(within(nav()).getByRole('link', { name: 'Events' }).querySelector('svg')).toBeNull();
+  });
+
+  describe('who is signed in', () => {
+    it('shows the username beside Sign out, on a normal page', () => {
+      state.username = 'qwerty';
+      user([menu('/', 'Dashboard', 'ChartBarIcon')]);
+      renderAt('/');
+      expect(screen.getByText('qwerty')).toBeInTheDocument();
+      expect(screen.getByText(/Signed in as/)).toBeInTheDocument();
+    });
+
+    it('still shows it when the user has no menus, so it is clear which account has no access', () => {
+      state.username = 'qwerty';
+      user([]);
+      renderAt('/');
+      expect(screen.getByText('qwerty')).toBeInTheDocument();
+    });
+
+    it('shows nothing when the token has no username', () => {
+      state.username = undefined;
+      user([menu('/', 'Dashboard', 'ChartBarIcon')]);
+      renderAt('/');
+      expect(screen.queryByText(/Signed in as/)).not.toBeInTheDocument();
+    });
+
+    it('shows nothing when sign-in is off (local demo), whatever a leftover token says', () => {
+      state.auth = false;
+      state.username = 'qwerty';
+      renderAt('/');
+      expect(screen.queryByText(/Signed in as/)).not.toBeInTheDocument();
+    });
   });
 
   describe('when there is nothing to show', () => {

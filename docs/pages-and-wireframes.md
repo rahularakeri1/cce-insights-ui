@@ -97,6 +97,7 @@ lost its "Search Facility" free-text box, now redundant with the global picker.
 - The sidebar shows the user's own menus, in the order set on the admin console's **Menus** screen, each with its saved icon. Deactivated menus are not shown.
 - Typing a URL the user has no menu for redirects to their first allowed page. Detail pages follow their parent menu (rules in [architecture-overview.md](architecture-overview.md#role-aware-sidebar-milestone-10)); Practitioners, Intelligence and Exports stay open.
 - Local demo mode (auth off) is unchanged: all 7 links.
+- **Who is signed in:** the top-right of the header shows `Signed in as <username>` (the Keycloak `preferred_username`) beside **Sign out**, on every page and on the "No access" / error screens too, so it is always clear which account is looking at the data. Nothing is shown when auth is off (local demo) or the token has no username.
 
 ## Table of Contents
 

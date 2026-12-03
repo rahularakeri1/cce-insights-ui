@@ -1,7 +1,8 @@
-import { describe, it, expect, vi } from 'vitest';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { describe, it, expect } from 'vitest';
+import { render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { Sidebar } from './Sidebar';
+import { INSIGHTS_MENUS } from '../../utils/menuAccess';
 
 // RI-67: MoH branding — the sidebar's home link carries the Rwanda MoH seal plus
 // "CCE Insights" / "MOH Digital Health", above the nav list.
@@ -28,6 +29,18 @@ describe('Sidebar', () => {
     }
   });
 
+  it('the default list is the fixed page list, in its order and with its paths', () => {
+    render(
+      <MemoryRouter>
+        <Sidebar />
+      </MemoryRouter>,
+    );
+    const links = within(screen.getByRole('navigation', { name: 'Main' })).getAllByRole('link');
+    expect(links.map((a) => [a.textContent, a.getAttribute('href')])).toEqual(
+      INSIGHTS_MENUS.map((m) => [m.label, m.path]),
+    );
+  });
+
   it('draws an icon beside every link of the default list', () => {
     render(
       <MemoryRouter>
@@ -39,7 +52,7 @@ describe('Sidebar', () => {
     }
   });
 
-  describe('role-aware (Milestone 10)', () => {
+  describe('role-aware', () => {
     const renderWith = (props: React.ComponentProps<typeof Sidebar>) =>
       render(
         <MemoryRouter>
@@ -47,7 +60,7 @@ describe('Sidebar', () => {
         </MemoryRouter>,
       );
 
-    it('shows exactly the entries it is given, in that order, with their saved icons', () => {
+    it('shows exactly the entries it is given, in that order, with their icons', () => {
       renderWith({
         items: [
           { to: '/events', label: 'Events', icon: 'SignalIcon' },
@@ -78,24 +91,6 @@ describe('Sidebar', () => {
       renderWith({ items: [] });
       expect(within(screen.getByRole('navigation', { name: 'Main' })).queryAllByRole('link')).toHaveLength(0);
       expect(screen.getByText('CCE Insights')).toBeInTheDocument();
-    });
-
-    it('while loading it shows no entries and says it is busy — never a wrong list', () => {
-      renderWith({ items: [], status: 'loading' });
-      const nav = screen.getByRole('navigation', { name: 'Main' });
-      expect(nav).toHaveAttribute('aria-busy', 'true');
-      expect(within(nav).queryAllByRole('link')).toHaveLength(0);
-    });
-
-    it('on an error it shows a message with Retry instead of entries', () => {
-      const onRetry = vi.fn();
-      renderWith({ items: [], status: 'error', onRetry });
-      const alert = screen.getByRole('alert');
-      expect(alert).toHaveTextContent('Could not load your menus');
-      expect(screen.queryAllByRole('link', { name: /Dashboard|Events/ })).toHaveLength(0);
-
-      fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
-      expect(onRetry).toHaveBeenCalledTimes(1);
     });
   });
 });

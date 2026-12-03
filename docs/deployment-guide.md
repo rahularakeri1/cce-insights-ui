@@ -96,7 +96,8 @@ baked per environment. Set them in `.env` for `npm run build`, or as build args 
 | `VITE_AUTH_ENABLED` | `false` | Enable Keycloak OIDC login (Authorization Code + PKCE). When `false`, the auth code path is inert and the app runs unauthenticated |
 | `VITE_KEYCLOAK_URL` | _(empty)_ | Keycloak base URL. When empty, derived from `window.location.origin + '/auth'` (UI and Keycloak share a domain). Set only to point at a remote/fixed Keycloak |
 | `VITE_KEYCLOAK_REALM` | `cce` | Keycloak realm |
-| `VITE_KEYCLOAK_CLIENT_ID` | `cce-insights-ui` | Public Keycloak client id |
+| `VITE_KEYCLOAK_CLIENT_ID` | `cce-insights-ui` | Public Keycloak client id (the client the login goes through) |
+| `VITE_MENU_ROLES_CLIENT` | `cce-insights-ui` | Keycloak client whose `menu-<key>` client roles hold the Insights pages; the sidebar reads them from the access token at `resource_access["<this client>"].roles`. Change it only if the menu roles are on another client |
 | `VITE_AUTH_TOKEN` | _(empty)_ | Static Bearer token fallback for local testing without an interactive login |
 | `VITE_ROUTER_BASE` | `/` (dev) | SPA router base path. The Docker image bakes `/insights` (served under that path by the ingress) |
 | `VITE_POLLING_INTERVAL` | `60000` | Dashboard auto-refresh interval (ms) |
@@ -104,13 +105,27 @@ baked per environment. Set them in `.env` for `npm run build`, or as build args 
 
 ### Role-aware sidebar prerequisites (Milestone 10)
 
-The sidebar is drawn from `cce-admin-service`, so a deployment needs, in addition to what Insights already needs:
+The sidebar is drawn from the **login token**: Insights reads the user's `menu-*` client roles from
+`resource_access["cce-insights-ui"].roles` (the client is `VITE_MENU_ROLES_CLIENT`) and calls no other service for
+its menus. A deployment needs, in addition to what Insights already needs:
 
-- **Routing:** `/admin/**` must reach the gateway (and the gateway's `admin-service` route) from the Insights origin. The Kubernetes files have no such route today (open question Q5 in `cce-admin-service`).
-- **CORS:** if the Insights origin differs from the gateway's, the gateway's `ALLOWED_ORIGINS` must list it — the call carries an `Authorization` header, so the browser preflights it and an unlisted origin is refused (an empty `403`). A same-origin deployment through the ingress needs nothing.
-- **Gateway rows:** every role that should use Insights needs the permission rows `GET /admin/v1/me` and `GET /admin/v1/me/menus` (on the role's **Permissions** tab), then a gateway restart (it loads permission rows at startup) — otherwise the gateway answers `403` and that user sees "No access".
-- **Users:** anyone in Keycloak can sign in; they see the menus of the console roles they hold (given on the admin console's **Users** screen), and "No access" if they hold none.
-- **Keycloak client `cce-insights-ui`:** valid redirect URIs and web origins for the deployed path; it already carries the `email` and `gateway-audience` scopes the call needs.
+- **Keycloak menu roles:** the client roles `menu-dashboard`, `menu-facilities`, `menu-compliance`,
+  `menu-deviations`, `menu-patients`, `menu-events`, `menu-ingestion` on the client `cce-insights-ui`, and each
+  console role that should use Insights made a *composite* containing its menu roles (the admin console's
+  Role → Menus tab does this through `cce-admin-service`). Where console roles are client roles of `gateway-service`,
+  the composite is set on that client role.
+- **Keycloak client `cce-insights-ui`:** valid redirect URIs and web origins for the deployed path; *Full scope
+  allowed* left on (the default), so its tokens carry the menu roles; it already carries the `email` and
+  `gateway-audience` scopes the API calls need.
+- **Access token lifespan:** a change to a role's menus shows at the user's next token renewal. With the realm's
+  access token lifespan at **300 s** that is within about 5 minutes; with 12 h, up to 12 h. Either way it shows at
+  once when the user signs in again, and when they come back to the browser tab (the app forces a renewal on tab
+  focus, at most once per 30 s).
+- **Users:** anyone in Keycloak can sign in; they see the pages of the console roles they hold (given on the admin
+  console's **Users** screen), and "No access" if they hold none.
+- **No longer needed by Insights:** the gateway permission row `GET /admin/v1/me/menus` (and `GET /admin/v1/me`,
+  which Insights never called), a `/admin/**` route from the Insights origin, and a CORS entry for that call. A role
+  that only uses Insights can go without them; other consoles may still need them.
 
 ### Caddy Configuration
 

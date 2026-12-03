@@ -118,9 +118,13 @@ Auth is gated by the build-time flag `authEnabled` (`VITE_AUTH_ENABLED === 'true
   redirecting unauthenticated users to Keycloak (Authorization Code + PKCE).
 - Keycloak URL defaults to `${window.location.origin}/auth` (override: `VITE_KEYCLOAK_URL`); realm
   default `cce` (`VITE_KEYCLOAK_REALM`), client id `cce-insights-ui` (`VITE_KEYCLOAK_CLIENT_ID`).
-- A 60s interval refreshes the token (`keycloak.updateToken(70)`).
+- A 60s interval refreshes the token when it has less than 70 s left (`keycloak.updateToken(70)`).
+- When the browser tab becomes visible again, the token is renewed at once (`keycloak.updateToken(-1)`,
+  a forced refresh), at most once every 30 s. If a renewal fails (interval or tab focus), the app sends the
+  user to the Keycloak login.
 - `client.ts` reads the live token via `getToken()` and sends `Authorization: Bearer …`. The gateway
   validates issuer, audience (`gateway-service`), and the `INSIGHTS_READ` role.
+- The sidebar's pages are read from the same token (`getMenuKeys()`, below).
 
 When disabled, the auth path is inert (local dev / gateway-less demo). There is **no** `sessionStorage`
 token and **no** `window._env_` runtime config — all config is build-time `import.meta.env.VITE_*`.
@@ -128,22 +132,60 @@ token and **no** `window._env_` runtime config — all config is build-time `imp
 ```typescript
 // src/auth/keycloak.ts — exports
 export const authEnabled: boolean;          // VITE_AUTH_ENABLED === 'true'
+export const MENU_ROLES_CLIENT: string;     // VITE_MENU_ROLES_CLIENT || 'cce-insights-ui'
 export async function initAuth(): Promise<void>;
 export function getToken(): string | undefined;
 export function getUsername(): string | undefined;
+export function getMenuKeys(): readonly string[];                 // page keys in the current token
+export function menuKeysFromToken(token, client?): string[];     // the pure reading rule behind getMenuKeys
+export function subscribeToken(listener: () => void): () => void; // called after sign-in and every renewal
 export function logout(): void;             // redirect → origin + '/insights'
 ```
 
-#### Menus for the signed-in user (Milestone 10)
+#### Menus for the signed-in user (from the login token)
 
-`GET {VITE_API_BASE_URL}/admin/v1/me/menus?console=INSIGHTS` — answered by `cce-admin-service` (through the gateway, which routes `/admin/**` to it; in local dev the Vite proxy forwards `/admin/v1`). Same `Authorization: Bearer …` header as every other call.
+The sidebar's pages come from the **access token**; Insights makes **no** menu call (it no longer calls
+`GET /admin/v1/me/menus`). Each Insights page is a Keycloak client role named `menu-<key>` on the client
+`cce-insights-ui`. A person's console roles (e.g. `FACILITY_ADMIN`) are composite roles that contain those menu
+roles, so Keycloak puts them into the token by itself:
 
 ```json
-{ "data": [ { "id": "…", "label": "Dashboard", "path": "/", "icon": "ChartBarIcon" } ] }
+"realm_access":    { "roles": ["FACILITY_ADMIN"] },
+"resource_access": { "cce-insights-ui": { "roles": ["menu-dashboard", "menu-facilities"] } }
 ```
 
-The list is the union of the menus of every role the user holds, active menus only, in the saved order. The admin service reads the user's roles from Keycloak (not from the token) and the role → menu settings from its database on every call, so a change an admin makes shows on the next request (the app re-checks when the browser tab regains focus). Errors: `401` (token), `403` (the token's user is unknown to Keycloak or disabled) and an empty list (no console role with Insights menus) → the "No access" screen; `5xx` / network → an error with Retry. The hook `useMyMenus()` (TanStack Query) wraps it; the call is not made when auth is disabled.
+- **Which claim:** `resource_access["<VITE_MENU_ROLES_CLIENT>"].roles` (default client `cce-insights-ui`). Only roles
+  starting with `menu-` count; the prefix is removed, so the example gives the keys `dashboard`, `facilities`. Realm
+  roles, other clients' roles and a missing claim are ignored (no claim = no pages).
+- **Why a separate setting:** the login may go through another client (`VITE_KEYCLOAK_CLIENT_ID`, e.g. a test copy
+  `cce-insights-ui-menus`) while the menu roles stay on `cce-insights-ui`. The login client must be allowed to carry
+  those roles in its tokens (*Full scope allowed*, Keycloak's default, or a scope mapping).
+- **How a key becomes a sidebar entry:** the fixed page list `INSIGHTS_MENUS` in `src/utils/menuAccess.ts` holds each
+  page's key, label, path, icon and position. The sidebar shows the pages whose key the token holds, in that list's
+  order; a key with no page in the list (e.g. an admin console page) is ignored. Renaming, re-iconing or re-ordering a
+  page is a code change and a release.
 
+| key | Label | Path | Icon |
+|---|---|---|---|
+| `dashboard` | Dashboard | `/` | `ChartBarIcon` |
+| `facilities` | Facilities | `/facilities` | `BuildingOffice2Icon` |
+| `compliance` | Compliance | `/compliance` | `ClipboardDocumentCheckIcon` |
+| `deviations` | Deviations | `/deviations` | `ExclamationTriangleIcon` |
+| `patients` | Patients | `/compliance/patients` | `ClipboardDocumentCheckIcon` |
+| `events` | Events | `/events` | `SignalIcon` |
+| `ingestion` | Ingestion | `/ingestion` | `CogIcon` |
+
+- **No pages** (no `menu-*` key for a page in the list) → the "No access" screen with Sign out. There is no loading
+  or error state: nothing is fetched.
+- **When a change shows:** the menus are re-read whenever the token is renewed (`subscribeToken` +
+  `useSyncExternalStore` in `useMenuAccess()`), so a change to a role's menus reaches the sidebar:
+  - at once when the person signs in again;
+  - when the browser tab regains focus (a forced renewal, at most once per 30 s);
+  - otherwise at the next background renewal: about every 5 minutes once the realm's access token lifespan is
+    300 s (with a 12 h lifespan, up to 12 h).
+
+  A page the user just lost redirects to their first remaining page.
+- When auth is disabled, nothing is read and every page is shown.
 
 ---
 

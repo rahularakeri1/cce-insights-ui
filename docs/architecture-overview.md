@@ -190,12 +190,14 @@ inlines `VITE_*`; for the Docker image it is set via `--build-arg`). When the fl
 2. The Keycloak base URL defaults to `${window.location.origin}/auth` (UI and Keycloak share a
    domain), overridable via `VITE_KEYCLOAK_URL`. Realm defaults to `cce`, client id to
    `cce-insights-ui`.
-3. A background interval refreshes the access token (`keycloak.updateToken(70)` every 60s).
+3. A background interval refreshes the access token (`keycloak.updateToken(70)` every 60s), and the
+   token is renewed at once when the browser tab becomes visible again (`keycloak.updateToken(-1)`, at
+   most once per 30 s). A failed renewal sends the user to the Keycloak login.
 4. `client.ts` reads the live token via `getToken()` and sends it as `Authorization: Bearer …` on
    every API call; the gateway validates issuer, audience (`gateway-service`) and the
    `INSIGHTS_READ` role.
 5. `App.tsx` renders a **Sign out** button in the header when `authEnabled`.
-6. *(Milestone 10)* After login, the app also calls `GET /admin/v1/me/menus?console=INSIGHTS` with the same token to build the sidebar and guard routes — see [Role-aware sidebar](#role-aware-sidebar-milestone-10).
+6. The sidebar and the route guard read the user's pages from the same token (their `menu-*` client roles), with no extra call — see [Role-aware sidebar](#role-aware-sidebar-milestone-10).
 
 When the flag is `false` (local dev / gateway-less demo), the auth path is inert and the app runs
 unauthenticated against the Vite proxy or a direct insights-service. See
@@ -481,26 +483,32 @@ Icons from `@heroicons/react`: `ChartBarIcon`, `ClipboardDocumentCheckIcon`, `Ex
 
 ### Role-aware sidebar (Milestone 10)
 
-The 7-link list above is what the sidebar shows when **auth is disabled** (local demo). With login (Milestone 10) it follows the signed-in user's roles, using the same menu catalog that `cce-admin-ui` already uses for its own sidebar.
+The 7-link list above is what the sidebar shows when **auth is disabled** (local demo). With login it follows the signed-in user's roles. **Keycloak decides which pages a person may see; this app's code decides how they look.**
+
+- Each page is a Keycloak client role `menu-<key>` on the client `cce-insights-ui` (`menu-dashboard`, `menu-facilities`, `menu-compliance`, `menu-deviations`, `menu-patients`, `menu-events`, `menu-ingestion`).
+- A console role (e.g. `FACILITY_ADMIN`) is a *composite* role containing its menu roles; admins tick them on the admin console's Role → Menus tab, which updates the composite in Keycloak. People never get menu roles directly.
+- Keycloak puts the person's effective menu roles into the access token at `resource_access["cce-insights-ui"].roles`. The client read is `VITE_MENU_ROLES_CLIENT` (default `cce-insights-ui`), separate from the login client `VITE_KEYCLOAK_CLIENT_ID`.
+- The fixed page list `INSIGHTS_MENUS` (`src/utils/menuAccess.ts`) gives each key its label, path, icon and position, in the order of the 7-link list above. Keys with no page there are ignored.
 
 ```
-Keycloak login ──► token ──► GET /admin/v1/me/menus?console=INSIGHTS ──► the user's Insights menus
-                                                                          (label, path, icon, order)
-                                  ├─► Sidebar draws them
-                                  └─► route guard: a page the user has no menu for redirects to the first allowed one
+Keycloak login / token renewal ──► access token: resource_access["cce-insights-ui"].roles = ["menu-dashboard", …]
+                                     │  getMenuKeys(): keep "menu-*", strip the prefix → ["dashboard", …]
+                                     │  menusForKeys(): match INSIGHTS_MENUS, fixed order
+                                     ├─► Sidebar draws them
+                                     └─► route guard: a page the user has no menu for redirects to the first allowed one
 ```
 
 | Situation | What the user sees |
 |---|---|
-| Menus loading | the page area shows the spinner; no sidebar entries yet (never the wrong list) |
-| Menus loaded | the sidebar shows exactly the user's menus, in the saved order, with the saved icons |
-| The call fails (5xx, network) | an error with **Retry**; no sidebar entries |
-| The call answers `403`, or the user has no menus | a **"No access"** screen with **Sign out** |
-| Auth disabled (`VITE_AUTH_ENABLED` not `true`, local demo) | today's behaviour: all 7 links, no call, no guard |
+| The token holds menu roles for Insights pages | the sidebar shows exactly those pages, in the fixed order, with their icons |
+| The token holds none (or only keys this app has no page for) | a **"No access"** screen with **Sign out** |
+| A role's menus change | shown at the next token renewal: about every 5 min once the realm's access token lifespan is 300 s; at once after signing in again or when the tab regains focus. A page the user lost redirects to their first remaining page |
+| The admin service is down | no effect on the sidebar (Insights does not call it) |
+| Auth disabled (`VITE_AUTH_ENABLED` not `true`, local demo) | today's behaviour: all 7 links, no guard |
 
 **Which menu governs a page.** Only the seven sidebar paths are governed: `/`, `/facilities`, `/compliance`, `/deviations`, `/compliance/patients`, `/events`, `/ingestion`. A page belongs to the **longest** of those that prefixes its path (`/` matches only the exact root): `/compliance/protocols/:id` belongs to Compliance, `/compliance/patients/:id` to Patients (not Compliance). A user may open a page only if their menus include its governing path. `/practitioners`, `/intelligence` and `/exports` have no menu entry, so they stay open to every signed-in user. A path the user may not open redirects to their first allowed menu; `/` for a user without Dashboard does the same.
 
-This is the **soft** control (what is shown). The data behind each page is still protected by the gateway's permission rows (`INSIGHTS_READ` / `COMPLIANCE_READ`), unchanged. The icon on each menu entry is finally used here: a curated set of Heroicons outline names (the same set as `cce-admin-ui`); a missing or unknown name shows no icon.
+This is the **soft** control (what is shown). The data behind each page is still protected by the gateway's permission rows (`INSIGHTS_READ` / `COMPLIANCE_READ`), unchanged. Icons are drawn by `MenuIcon` from a curated set of Heroicons outline names (the same set as `cce-admin-ui`).
 
 ---
 
@@ -624,11 +632,13 @@ ARG VITE_AUTH_ENABLED="false"
 ARG VITE_KEYCLOAK_URL=""
 ARG VITE_KEYCLOAK_REALM="cce"
 ARG VITE_KEYCLOAK_CLIENT_ID="cce-insights-ui"
+ARG VITE_MENU_ROLES_CLIENT="cce-insights-ui"
 ARG VITE_ROUTER_BASE="/insights"
 ENV VITE_AUTH_ENABLED=$VITE_AUTH_ENABLED \
     VITE_KEYCLOAK_URL=$VITE_KEYCLOAK_URL \
     VITE_KEYCLOAK_REALM=$VITE_KEYCLOAK_REALM \
     VITE_KEYCLOAK_CLIENT_ID=$VITE_KEYCLOAK_CLIENT_ID \
+    VITE_MENU_ROLES_CLIENT=$VITE_MENU_ROLES_CLIENT \
     VITE_ROUTER_BASE=$VITE_ROUTER_BASE
 RUN npm run build
 

@@ -1,41 +1,32 @@
-import { ApiError } from '../api/client';
-import { authEnabled } from '../auth/keycloak';
-import type { SidebarItem } from '../components/layout/Sidebar';
-import { visibleMenus } from '../utils/menuAccess';
-import { useMyMenus } from './useMyMenus';
+import { useSyncExternalStore } from 'react';
+import { authEnabled, getMenuKeys, subscribeToken } from '../auth/keycloak';
+import { toSidebarItem, type SidebarItem } from '../components/layout/Sidebar';
+import { menusForKeys } from '../utils/menuAccess';
 
 /**
- * What the shell should do about the signed-in user's menus (Milestone 10):
- *  - open:    auth is off (local demo) — today's behaviour, every page, no call
- *  - loading: the menus are still coming — no sidebar entries yet, never a wrong list
- *  - error:   the call failed (5xx, network) — an error with Retry
- *  - none:    the user has no menus, or the service answered 403 (unknown or disabled user) — "No access"
- *  - ready:   draw `items`, let the user open only `allowed` paths, send anything else to `first`
+ * What the shell should do about the signed-in user's menus. The menus come from the login token (the user's
+ * `menu-<key>` roles, see `getMenuKeys`), drawn from the fixed page list in `utils/menuAccess.ts` — no call to any
+ * service, so there is nothing to wait for and nothing that can fail:
+ *  - open:  auth is off (local demo) — every page
+ *  - none:  the token holds no page this app has — "No access"
+ *  - ready: draw `items`, let the user open only `allowed` paths, send anything else to `first`
+ * Re-evaluated whenever the token is renewed, so a role's menu change shows without a reload.
  */
 export type MenuAccess =
   | { mode: 'open' }
-  | { mode: 'loading' }
-  | { mode: 'error'; retry: () => void; retrying: boolean }
   | { mode: 'none' }
   | { mode: 'ready'; items: SidebarItem[]; allowed: string[]; first: string };
 
 export function useMenuAccess(): MenuAccess {
-  const menus = useMyMenus();
+  const keys = useSyncExternalStore(subscribeToken, getMenuKeys);
   if (!authEnabled) return { mode: 'open' };
 
-  if (menus.data) {
-    // Only menus this app has a page for: another would be a dead link.
-    const visible = visibleMenus(menus.data);
-    if (visible.length === 0) return { mode: 'none' };
-    return {
-      mode: 'ready',
-      items: visible.map((m) => ({ to: m.path, label: m.label, icon: m.icon })),
-      allowed: visible.map((m) => m.path),
-      first: visible[0].path,
-    };
-  }
-  if (menus.isLoading) return { mode: 'loading' };
-  // 403 = the user is unknown to Keycloak or disabled: an answer, not a failure to retry.
-  if (menus.error instanceof ApiError && menus.error.status === 403) return { mode: 'none' };
-  return { mode: 'error', retry: () => void menus.refetch(), retrying: menus.isFetching };
+  const menus = menusForKeys(keys);
+  if (menus.length === 0) return { mode: 'none' };
+  return {
+    mode: 'ready',
+    items: menus.map(toSidebarItem),
+    allowed: menus.map((m) => m.path),
+    first: menus[0].path,
+  };
 }

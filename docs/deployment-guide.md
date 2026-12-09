@@ -97,7 +97,6 @@ baked per environment. Set them in `.env` for `npm run build`, or as build args 
 | `VITE_KEYCLOAK_URL` | _(empty)_ | Keycloak base URL. When empty, derived from `window.location.origin + '/auth'` (UI and Keycloak share a domain). Set only to point at a remote/fixed Keycloak |
 | `VITE_KEYCLOAK_REALM` | `cce` | Keycloak realm |
 | `VITE_KEYCLOAK_CLIENT_ID` | `cce-insights-ui` | Public Keycloak client id (the client the login goes through) |
-| `VITE_MENU_ROLES_CLIENT` | `cce-insights-ui` | Keycloak client whose `menu-<key>` client roles hold the Insights pages; the sidebar reads them from the access token at `resource_access["<this client>"].roles`. Change it only if the menu roles are on another client |
 | `VITE_AUTH_TOKEN` | _(empty)_ | Static Bearer token fallback for local testing without an interactive login |
 | `VITE_ROUTER_BASE` | `/` (dev) | SPA router base path. The Docker image bakes `/insights` (served under that path by the ingress) |
 | `VITE_POLLING_INTERVAL` | `60000` | Dashboard auto-refresh interval (ms) |
@@ -105,18 +104,19 @@ baked per environment. Set them in `.env` for `npm run build`, or as build args 
 
 ### Role-aware sidebar prerequisites (Milestone 10)
 
-The sidebar is drawn from the **login token**: Insights reads the user's `menu-*` client roles from
-`resource_access["cce-insights-ui"].roles` (the client is `VITE_MENU_ROLES_CLIENT`) and calls no other service for
-its menus. A deployment needs, in addition to what Insights already needs:
+The sidebar is drawn from the **login token**: Insights reads the user's menu keys from the claim
+`cce_insights_menus` and calls no other service for its menus. A deployment needs, in addition to what Insights already
+needs:
 
-- **Keycloak menu roles:** the client roles `menu-dashboard`, `menu-facilities`, `menu-compliance`,
-  `menu-deviations`, `menu-patients`, `menu-events`, `menu-ingestion` on the client `cce-insights-ui`, and each
-  console role that should use Insights made a *composite* containing its menu roles (the admin console's
-  Role → Menus tab does this through `cce-admin-service`). Where console roles are client roles of `gateway-service`,
-  the composite is set on that client role.
-- **Keycloak client `cce-insights-ui`:** valid redirect URIs and web origins for the deployed path; *Full scope
-  allowed* left on (the default), so its tokens carry the menu roles; it already carries the `email` and
-  `gateway-audience` scopes the API calls need.
+- **The menu claim:** the realm's `cce-profile` client scope, with its `cce_insights_menus` mapper, as a default scope
+  of `cce-insights-ui`. `cce-admin-service`'s `scripts/setup-realm-attributes.py` adds both. A role's menus are set on
+  the admin console's Role → Menus tab; `cce-admin-service` copies them onto each user who holds the role
+  ([cce-admin-service architecture-overview.md §3.3](../../cce-admin-service/docs/architecture-overview.md#33-menus)).
+- **Upgrading from menu roles** (`menu-<key>` client roles on `cce-insights-ui`): deploy this version after
+  `cce-admin-service` has re-synced the users' menu copies
+  ([cce-admin-service deployment-guide.md, Moving menus from client roles to attributes](../../cce-admin-service/docs/deployment-guide.md#moving-menus-from-client-roles-to-attributes)).
+- **Keycloak client `cce-insights-ui`:** valid redirect URIs and web origins for the deployed path; it already carries
+  the `email` and `gateway-audience` scopes the API calls need.
 - **Access token lifespan:** a change to a role's menus shows at the user's next token renewal. With the realm's
   access token lifespan at **300 s** that is within about 5 minutes; with 12 h, up to 12 h. Either way it shows at
   once when the user signs in again, and when they come back to the browser tab (the app forces a renewal on tab

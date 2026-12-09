@@ -93,7 +93,7 @@ lost its "Search Facility" free-text box, now redundant with the global picker.
                                                                                    └────────────────────────────┘
 ```
 
-- The sidebar shows the pages the user's login token holds (their `menu-*` roles in Keycloak), always in the fixed order (Dashboard, Facilities, Compliance, Deviations, Patients, Events, Ingestion), with the label and icon fixed in this app's code. There is no loading or error state for the menus: nothing is fetched.
+- The sidebar shows the pages the user's login token holds (the claim `cce_insights_menus`), always in the fixed order (Dashboard, Facilities, Compliance, Deviations, Patients, Events, Ingestion), with the label and icon fixed in this app's code. There is no loading or error state for the menus: nothing is fetched.
 - A change to a role's pages shows after the user's next token renewal (about 5 minutes once the realm's access token lifespan is 300 s), at once after signing in again or on returning to the browser tab. If the page on screen was taken away, the user is moved to their first remaining page.
 - Typing a URL the user has no menu for redirects to their first allowed page. Detail pages follow their parent menu (rules in [architecture-overview.md](architecture-overview.md#role-aware-sidebar-milestone-10)); Practitioners, Intelligence and Exports stay open.
 - Local demo mode (auth off) is unchanged: all 7 links.

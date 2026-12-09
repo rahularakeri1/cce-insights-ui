@@ -197,7 +197,7 @@ inlines `VITE_*`; for the Docker image it is set via `--build-arg`). When the fl
    every API call; the gateway validates issuer, audience (`gateway-service`) and the
    `INSIGHTS_READ` role.
 5. `App.tsx` renders a **Sign out** button in the header when `authEnabled`.
-6. The sidebar and the route guard read the user's pages from the same token (their `menu-*` client roles), with no extra call — see [Role-aware sidebar](#role-aware-sidebar-milestone-10).
+6. The sidebar and the route guard read the user's pages from the same token (the claim `cce_insights_menus`), with no extra call — see [Role-aware sidebar](#role-aware-sidebar-milestone-10).
 
 When the flag is `false` (local dev / gateway-less demo), the auth path is inert and the app runs
 unauthenticated against the Vite proxy or a direct insights-service. See
@@ -485,14 +485,14 @@ Icons from `@heroicons/react`: `ChartBarIcon`, `ClipboardDocumentCheckIcon`, `Ex
 
 The 7-link list above is what the sidebar shows when **auth is disabled** (local demo). With login it follows the signed-in user's roles. **Keycloak decides which pages a person may see; this app's code decides how they look.**
 
-- Each page is a Keycloak client role `menu-<key>` on the client `cce-insights-ui` (`menu-dashboard`, `menu-facilities`, `menu-compliance`, `menu-deviations`, `menu-patients`, `menu-events`, `menu-ingestion`).
-- A console role (e.g. `FACILITY_ADMIN`) is a *composite* role containing its menu roles; admins tick them on the admin console's Role → Menus tab, which updates the composite in Keycloak. People never get menu roles directly.
-- Keycloak puts the person's effective menu roles into the access token at `resource_access["cce-insights-ui"].roles`. The client read is `VITE_MENU_ROLES_CLIENT` (default `cce-insights-ui`), separate from the login client `VITE_KEYCLOAK_CLIENT_ID`.
+- Each menu has a key: `dashboard`, `facilities`, `compliance`, `deviations`, `patients`, `events`, `ingestion`.
+- A console role (e.g. `FACILITY_ADMIN`) holds its menu keys in the role attribute `cce_menus`; admins tick them on the admin console's Role → Menus tab. `cce-admin-service` copies the menus of all a user's roles onto the user ([cce-admin-service architecture-overview.md §3.3](../../cce-admin-service/docs/architecture-overview.md#33-menus)).
+- The realm's `cce-profile` scope puts the user's Insights menus into the access token as the claim `cce_insights_menus`. The token also carries `cce_admin_menus`, which Insights ignores.
 - The fixed page list `INSIGHTS_MENUS` (`src/utils/menuAccess.ts`) gives each key its label, path, icon and position, in the order of the 7-link list above. Keys with no page there are ignored.
 
 ```
-Keycloak login / token renewal ──► access token: resource_access["cce-insights-ui"].roles = ["menu-dashboard", …]
-                                     │  getMenuKeys(): keep "menu-*", strip the prefix → ["dashboard", …]
+Keycloak login / token renewal ──► access token: cce_insights_menus = ["dashboard", …]
+                                     │  getMenuKeys(): the claim's values → ["dashboard", …]
                                      │  menusForKeys(): match INSIGHTS_MENUS, fixed order
                                      ├─► Sidebar draws them
                                      └─► route guard: a page the user has no menu for redirects to the first allowed one
@@ -500,7 +500,7 @@ Keycloak login / token renewal ──► access token: resource_access["cce-insi
 
 | Situation | What the user sees |
 |---|---|
-| The token holds menu roles for Insights pages | the sidebar shows exactly those pages, in the fixed order, with their icons |
+| The token holds Insights menu keys | the sidebar shows exactly those pages, in the fixed order, with their icons |
 | The token holds none (or only keys this app has no page for) | a **"No access"** screen with **Sign out** |
 | A role's menus change | shown at the next token renewal: about every 5 min once the realm's access token lifespan is 300 s; at once after signing in again or when the tab regains focus. A page the user lost redirects to their first remaining page |
 | The admin service is down | no effect on the sidebar (Insights does not call it) |
@@ -632,13 +632,11 @@ ARG VITE_AUTH_ENABLED="false"
 ARG VITE_KEYCLOAK_URL=""
 ARG VITE_KEYCLOAK_REALM="cce"
 ARG VITE_KEYCLOAK_CLIENT_ID="cce-insights-ui"
-ARG VITE_MENU_ROLES_CLIENT="cce-insights-ui"
 ARG VITE_ROUTER_BASE="/insights"
 ENV VITE_AUTH_ENABLED=$VITE_AUTH_ENABLED \
     VITE_KEYCLOAK_URL=$VITE_KEYCLOAK_URL \
     VITE_KEYCLOAK_REALM=$VITE_KEYCLOAK_REALM \
     VITE_KEYCLOAK_CLIENT_ID=$VITE_KEYCLOAK_CLIENT_ID \
-    VITE_MENU_ROLES_CLIENT=$VITE_MENU_ROLES_CLIENT \
     VITE_ROUTER_BASE=$VITE_ROUTER_BASE
 RUN npm run build
 

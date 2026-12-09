@@ -132,12 +132,11 @@ token and **no** `window._env_` runtime config — all config is build-time `imp
 ```typescript
 // src/auth/keycloak.ts — exports
 export const authEnabled: boolean;          // VITE_AUTH_ENABLED === 'true'
-export const MENU_ROLES_CLIENT: string;     // VITE_MENU_ROLES_CLIENT || 'cce-insights-ui'
 export async function initAuth(): Promise<void>;
 export function getToken(): string | undefined;
 export function getUsername(): string | undefined;
 export function getMenuKeys(): readonly string[];                 // page keys in the current token
-export function menuKeysFromToken(token, client?): string[];     // the pure reading rule behind getMenuKeys
+export function menuKeysFromToken(token): string[];              // the pure reading rule behind getMenuKeys
 export function subscribeToken(listener: () => void): () => void; // called after sign-in and every renewal
 export function logout(): void;             // redirect → origin + '/insights'
 ```
@@ -145,21 +144,20 @@ export function logout(): void;             // redirect → origin + '/insights'
 #### Menus for the signed-in user (from the login token)
 
 The sidebar's pages come from the **access token**; Insights makes **no** menu call (it no longer calls
-`GET /admin/v1/me/menus`). Each Insights page is a Keycloak client role named `menu-<key>` on the client
-`cce-insights-ui`. A person's console roles (e.g. `FACILITY_ADMIN`) are composite roles that contain those menu
-roles, so Keycloak puts them into the token by itself:
+`GET /admin/v1/me/menus`). A user's console roles (e.g. `FACILITY_ADMIN`) hold their menu keys in Keycloak;
+`cce-admin-service` copies the menus of all the user's roles onto the user, and the realm's `cce-profile` scope puts
+them into the token ([cce-admin-service architecture-overview.md §3.3](../../cce-admin-service/docs/architecture-overview.md#33-menus)):
 
 ```json
-"realm_access":    { "roles": ["FACILITY_ADMIN"] },
-"resource_access": { "cce-insights-ui": { "roles": ["menu-dashboard", "menu-facilities"] } }
+"realm_access":       { "roles": ["FACILITY_ADMIN"] },
+"cce_insights_menus": ["dashboard", "facilities"],
+"cce_admin_menus":    ["admin-protocols"]
 ```
 
-- **Which claim:** `resource_access["<VITE_MENU_ROLES_CLIENT>"].roles` (default client `cce-insights-ui`). Only roles
-  starting with `menu-` count; the prefix is removed, so the example gives the keys `dashboard`, `facilities`. Realm
-  roles, other clients' roles and a missing claim are ignored (no claim = no pages).
-- **Why a separate setting:** the login may go through another client (`VITE_KEYCLOAK_CLIENT_ID`, e.g. a test copy
-  `cce-insights-ui-menus`) while the menu roles stay on `cce-insights-ui`. The login client must be allowed to carry
-  those roles in its tokens (*Full scope allowed*, Keycloak's default, or a scope mapping).
+- **Which claim:** `cce_insights_menus`, a list of menu keys (a single string is read as a list of one). The example
+  gives the keys `dashboard`, `facilities`. `cce_admin_menus` and a missing claim are ignored (no claim = no menus).
+- **Login client:** the claim does not depend on the client the login goes through (`VITE_KEYCLOAK_CLIENT_ID`, e.g. a
+  test copy `cce-insights-ui-menus`), as long as that client has the `cce-profile` default scope.
 - **How a key becomes a sidebar entry:** the fixed page list `INSIGHTS_MENUS` in `src/utils/menuAccess.ts` holds each
   page's key, label, path, icon and position. The sidebar shows the pages whose key the token holds, in that list's
   order; a key with no page in the list (e.g. an admin console page) is ignored. Renaming, re-iconing or re-ordering a
@@ -175,7 +173,7 @@ roles, so Keycloak puts them into the token by itself:
 | `events` | Events | `/events` | `SignalIcon` |
 | `ingestion` | Ingestion | `/ingestion` | `CogIcon` |
 
-- **No pages** (no `menu-*` key for a page in the list) → the "No access" screen with Sign out. There is no loading
+- **No pages** (no key in `cce_insights_menus` for a page in the list) → the "No access" screen with Sign out. There is no loading
   or error state: nothing is fetched.
 - **When a change shows:** the menus are re-read whenever the token is renewed (`subscribeToken` +
   `useSyncExternalStore` in `useMenuAccess()`), so a change to a role's menus reaches the sidebar:

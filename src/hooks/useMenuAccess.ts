@@ -4,8 +4,8 @@ import { toSidebarItem, type SidebarItem } from '../components/layout/Sidebar';
 import { menusForKeys } from '../utils/menuAccess';
 
 /**
- * What the shell should do about the signed-in user's menus. The menus come from the login token (the user's
- * `menu-<key>` roles, see `getMenuKeys`), drawn from the fixed page list in `utils/menuAccess.ts` — no call to any
+ * What the shell should do about the signed-in user's menus. The menus come from the login token (the claim
+ * `cce_insights_menus`, see `getMenuKeys`), drawn from the fixed page list in `utils/menuAccess.ts` — no call to any
  * service, so there is nothing to wait for and nothing that can fail:
  *  - open:  auth is off (local demo) — every page
  *  - none:  the token holds no page this app has — "No access"

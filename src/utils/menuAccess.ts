@@ -1,13 +1,13 @@
 /**
  * The Insights pages a user may be given, and which page governs which address, for the role-aware sidebar.
  *
- * Keycloak decides WHICH pages a person may see: each page is a client role `menu-<key>` (see `MENU_ROLES_CLIENT` in
- * `auth/keycloak.ts`), and a person's console roles are composite roles containing those menu roles. This list decides
+ * Keycloak decides WHICH pages a user may see: a console role holds its menu keys (role attribute `cce_menus`), and the
+ * token carries the keys of all the user's roles in the claim `cce_insights_menus` (see `auth/keycloak.ts`). This list decides
  * how the pages LOOK: label, path, icon and order are fixed here, in code, and change only with a release.
  * A key in the token that is not in this list is ignored (a page this app doesn't have would be a dead link).
  */
 export interface InsightsMenu {
-  /** The page key: the Keycloak role is `menu-<key>`. */
+  /** The menu key, as in the token's `cce_insights_menus`. */
   key: string;
   label: string;
   path: string;

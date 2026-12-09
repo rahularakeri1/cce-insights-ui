@@ -1,6 +1,6 @@
 import { logout } from '../../auth/keycloak';
 
-/** The signed-in user's token holds no Insights page (no `menu-*` role): nothing to show, nothing to retry. */
+/** The signed-in user's token holds no Insights page (no key in `cce_insights_menus`): nothing to show, nothing to retry. */
 export function NoAccess() {
   return (
     <div role="status" className="mx-auto mt-16 max-w-md rounded-lg border border-gray-200 bg-white p-6 text-center">

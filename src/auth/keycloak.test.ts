@@ -40,10 +40,12 @@ vi.mock('keycloak-js', () => ({
   },
 }));
 
-const tokenWith = (resourceAccess: Record<string, string[]>): KeycloakTokenParsed => ({
+const tokenWith = (insightsMenus: string[] | undefined, adminMenus: string[] = ['admin-users']): KeycloakTokenParsed => ({
   preferred_username: 'qwerty',
-  realm_access: { roles: ['FACILITY_ADMIN', 'menu-should-not-count'] },
-  resource_access: Object.fromEntries(Object.entries(resourceAccess).map(([c, roles]) => [c, { roles }])),
+  realm_access: { roles: ['FACILITY_ADMIN', 'events'] },
+  resource_access: { 'cce-insights-ui': { roles: ['menu-ingestion'] } },
+  cce_admin_menus: adminMenus,
+  ...(insightsMenus === undefined ? {} : { cce_insights_menus: insightsMenus }),
 });
 
 describe('logoutRedirectUri', () => {
@@ -65,50 +67,24 @@ describe('logoutRedirectUri', () => {
   });
 });
 
-describe('menuKeysFromToken — the page keys in an access token', () => {
-  it('keeps only the client\'s roles that start with "menu-", without the prefix', () => {
-    const token = tokenWith({
-      'cce-insights-ui': ['menu-dashboard', 'uma_protection', 'menu-facilities', 'INSIGHTS_READ'],
-      'cce-admin-ui': ['menu-admin-users'],
-    });
-    expect(menuKeysFromToken(token, 'cce-insights-ui')).toEqual(['dashboard', 'facilities']);
+describe('menuKeysFromToken — the menu keys in an access token', () => {
+  it('takes the values of cce_insights_menus and nothing else (not the admin claim, not roles)', () => {
+    expect(menuKeysFromToken(tokenWith(['dashboard', 'facilities']))).toEqual(['dashboard', 'facilities']);
   });
 
-  it('reads only the client it is given: other clients\' and realm roles never count', () => {
-    const token = tokenWith({ 'cce-insights-ui': ['menu-dashboard'], 'cce-admin-ui': ['menu-admin-users'] });
-    expect(menuKeysFromToken(token, 'cce-admin-ui')).toEqual(['admin-users']);
-    expect(menuKeysFromToken(token, 'cce-insights-ui-menus')).toEqual([]);
+  it('reads a single string as one key', () => {
+    expect(menuKeysFromToken({ cce_insights_menus: 'events' })).toEqual(['events']);
   });
 
-  it('defaults to the cce-insights-ui client', () => {
-    expect(menuKeysFromToken(tokenWith({ 'cce-insights-ui': ['menu-events'] }))).toEqual(['events']);
-  });
-
-  it('a missing claim gives an empty list, never an error', () => {
+  it('gives an empty list for no token or no claim', () => {
     expect(menuKeysFromToken(undefined)).toEqual([]);
     expect(menuKeysFromToken({})).toEqual([]);
-    expect(menuKeysFromToken({ resource_access: {} })).toEqual([]);
-    expect(menuKeysFromToken({ resource_access: { 'cce-insights-ui': {} as never } })).toEqual([]);
-    expect(menuKeysFromToken({ resource_access: { 'cce-insights-ui': { roles: 'menu-dashboard' as never } } })).toEqual([]);
+    expect(menuKeysFromToken(tokenWith(undefined))).toEqual([]);
+    expect(menuKeysFromToken({ cce_insights_menus: null })).toEqual([]);
   });
 
-  it('ignores a bare "menu-", a different case and anything that is not a string', () => {
-    const token = { resource_access: { 'cce-insights-ui': { roles: ['menu-', 'Menu-dashboard', 'MENU-events', 42, null, 'menu-ingestion'] as never } } };
-    expect(menuKeysFromToken(token)).toEqual(['ingestion']);
-  });
-});
-
-describe('MENU_ROLES_CLIENT', () => {
-  afterEach(() => vi.unstubAllEnvs());
-
-  it('is cce-insights-ui unless VITE_MENU_ROLES_CLIENT says otherwise', async () => {
-    vi.stubEnv('VITE_MENU_ROLES_CLIENT', '');
-    vi.resetModules();
-    expect((await import('./keycloak')).MENU_ROLES_CLIENT).toBe('cce-insights-ui');
-
-    vi.stubEnv('VITE_MENU_ROLES_CLIENT', 'cce-insights-ui-menus');
-    vi.resetModules();
-    expect((await import('./keycloak')).MENU_ROLES_CLIENT).toBe('cce-insights-ui-menus');
+  it('ignores empty strings and anything that is not a string', () => {
+    expect(menuKeysFromToken({ cce_insights_menus: ['', 42, null, 'ingestion'] })).toEqual(['ingestion']);
   });
 });
 
@@ -157,21 +133,12 @@ describe('with sign-in on (keycloak-js stood in for)', () => {
     vi.unstubAllEnvs();
   });
 
-  it('logs in through VITE_KEYCLOAK_CLIENT_ID but reads the menus of VITE_MENU_ROLES_CLIENT', async () => {
-    const { auth, keycloak } = await signIn(
-      tokenWith({ 'cce-insights-ui': ['menu-dashboard'], 'cce-insights-ui-menus': ['menu-events', 'menu-ingestion'] }),
-      { VITE_KEYCLOAK_CLIENT_ID: 'cce-insights-ui-menus', VITE_MENU_ROLES_CLIENT: 'cce-insights-ui-menus' },
-    );
+  it('logs in through VITE_KEYCLOAK_CLIENT_ID and reads the menu claim, whatever client the login used', async () => {
+    const { auth, keycloak } = await signIn(tokenWith(['events', 'ingestion']), {
+      VITE_KEYCLOAK_CLIENT_ID: 'cce-insights-ui-menus',
+    });
     expect(keycloak.config.clientId).toBe('cce-insights-ui-menus');
     expect(auth.getMenuKeys()).toEqual(['events', 'ingestion']);
-  });
-
-  it('by default reads cce-insights-ui\'s menu roles, whatever client the login used', async () => {
-    const { auth } = await signIn(tokenWith({ 'cce-insights-ui': ['menu-dashboard', 'menu-facilities'] }), {
-      VITE_KEYCLOAK_CLIENT_ID: 'cce-insights-ui-menus',
-      VITE_MENU_ROLES_CLIENT: '',
-    });
-    expect(auth.getMenuKeys()).toEqual(['dashboard', 'facilities']);
   });
 
   it('with sign-in off there is no Keycloak and no menu keys', async () => {
@@ -185,36 +152,36 @@ describe('with sign-in on (keycloak-js stood in for)', () => {
   });
 
   it('tells subscribers after sign-in and after every renewal, until they unsubscribe', async () => {
-    const { auth, listener, renewed } = await signIn(tokenWith({ 'cce-insights-ui': ['menu-dashboard'] }));
+    const { auth, listener, renewed } = await signIn(tokenWith(['dashboard']));
     expect(listener).toHaveBeenCalledTimes(1); // the sign-in
 
-    renewed(tokenWith({ 'cce-insights-ui': ['menu-dashboard', 'menu-events'] }));
+    renewed(tokenWith(['dashboard', 'events']));
     expect(listener).toHaveBeenCalledTimes(2);
     expect(auth.getMenuKeys()).toEqual(['dashboard', 'events']);
 
     const other = vi.fn();
     const unsubscribe = auth.subscribeToken(other);
     unsubscribe();
-    renewed(tokenWith({ 'cce-insights-ui': [] }));
+    renewed(tokenWith([]));
     expect(other).not.toHaveBeenCalled();
     expect(auth.getMenuKeys()).toEqual([]);
   });
 
   it('getMenuKeys gives the same array until the keys really change (no needless re-render)', async () => {
-    const { auth, renewed } = await signIn(tokenWith({ 'cce-insights-ui': ['menu-dashboard', 'menu-events'] }));
+    const { auth, renewed } = await signIn(tokenWith(['dashboard', 'events']));
     const first = auth.getMenuKeys();
     expect(auth.getMenuKeys()).toBe(first);
 
-    renewed(tokenWith({ 'cce-insights-ui': ['menu-events', 'menu-dashboard', 'offline_access'] }));
+    renewed(tokenWith(['events', 'dashboard'], ['admin-roles']));
     expect(auth.getMenuKeys()).toBe(first);
 
-    renewed(tokenWith({ 'cce-insights-ui': ['menu-events'] }));
+    renewed(tokenWith(['events']));
     expect(auth.getMenuKeys()).not.toBe(first);
     expect(auth.getMenuKeys()).toEqual(['events']);
   });
 
   it('still renews every 60 s when the token has under 70 s left', async () => {
-    const { keycloak } = await signIn(tokenWith({}));
+    const { keycloak } = await signIn(tokenWith([]));
     expect(keycloak.updateToken).not.toHaveBeenCalled();
     vi.advanceTimersByTime(60_000);
     expect(keycloak.updateToken).toHaveBeenCalledTimes(1);
@@ -222,7 +189,7 @@ describe('with sign-in on (keycloak-js stood in for)', () => {
   });
 
   it('forces a renewal when the tab becomes visible again, at most once per 30 s', async () => {
-    const { keycloak } = await signIn(tokenWith({}));
+    const { keycloak } = await signIn(tokenWith([]));
 
     tabBecomes('hidden');
     expect(keycloak.updateToken).not.toHaveBeenCalled();
@@ -243,7 +210,7 @@ describe('with sign-in on (keycloak-js stood in for)', () => {
   });
 
   it('a failed renewal on focus falls back to a fresh login', async () => {
-    const { keycloak } = await signIn(tokenWith({}));
+    const { keycloak } = await signIn(tokenWith([]));
     keycloak.updateToken.mockRejectedValueOnce(new Error('refresh token expired'));
 
     tabBecomes('visible');

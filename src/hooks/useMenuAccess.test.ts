@@ -29,12 +29,11 @@ vi.mock('keycloak-js', () => ({
 }));
 
 const menuRoles = (...keys: string[]): KeycloakTokenParsed => ({
-  resource_access: { 'cce-insights-ui': { roles: keys.map((k) => `menu-${k}`) } },
+  cce_insights_menus: keys,
 });
 
 async function signedInHook(token: KeycloakTokenParsed) {
   vi.stubEnv('VITE_AUTH_ENABLED', 'true');
-  vi.stubEnv('VITE_MENU_ROLES_CLIENT', '');
   vi.resetModules();
   kc.signInToken = token;
   const { initAuth } = await import('../auth/keycloak');

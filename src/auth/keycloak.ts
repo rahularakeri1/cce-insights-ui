@@ -14,16 +14,11 @@ import Keycloak, { type KeycloakTokenParsed } from 'keycloak-js';
  */
 export const authEnabled = import.meta.env.VITE_AUTH_ENABLED === 'true';
 
-/** Prefix of the Keycloak client roles that stand for Insights pages: role `menu-dashboard` = page key `dashboard`. */
-export const MENU_ROLE_PREFIX = 'menu-';
-
 /**
- * The Keycloak client whose client roles hold the Insights pages. Keycloak puts the roles a person holds (through
- * their console roles, which are composites) into the access token at `resource_access["<this client>"].roles`.
- * Separate from VITE_KEYCLOAK_CLIENT_ID because the login may go through another client (e.g. a test copy) while the
- * menu roles stay on `cce-insights-ui`.
+ * The access-token claim with the user's Insights menu keys. cce-admin-service copies the menus of all the user's roles
+ * onto the user, and the realm's `cce-profile` scope puts them into the token, whatever client the login used.
  */
-export const MENU_ROLES_CLIENT: string = import.meta.env.VITE_MENU_ROLES_CLIENT || 'cce-insights-ui';
+export const INSIGHTS_MENUS_CLAIM = 'cce_insights_menus';
 
 /** A forced token renewal when the tab comes back into view happens at most this often. */
 export const FOCUS_RENEW_MIN_INTERVAL_MS = 30_000;
@@ -31,18 +26,14 @@ export const FOCUS_RENEW_MIN_INTERVAL_MS = 30_000;
 let keycloak: Keycloak | undefined;
 
 /**
- * The page keys in a parsed access token: the roles of `client` that start with `menu-`, without the prefix.
- * Anything else (other roles, other clients, a missing claim) is ignored; no claim at all gives an empty list.
+ * The menu keys in a parsed access token: the values of `cce_insights_menus` (a list; a single string counts as one key).
+ * Anything that is not a non-empty string is ignored; no claim gives an empty list. Keycloak does not keep the values'
+ * order: the sidebar orders them by its own list.
  */
-export function menuKeysFromToken(
-  token: KeycloakTokenParsed | undefined,
-  client: string = MENU_ROLES_CLIENT,
-): string[] {
-  const roles: unknown = token?.resource_access?.[client]?.roles;
-  if (!Array.isArray(roles)) return [];
-  return roles
-    .filter((r): r is string => typeof r === 'string' && r.startsWith(MENU_ROLE_PREFIX) && r.length > MENU_ROLE_PREFIX.length)
-    .map((r) => r.slice(MENU_ROLE_PREFIX.length));
+export function menuKeysFromToken(token: KeycloakTokenParsed | undefined): string[] {
+  const claim: unknown = token?.[INSIGHTS_MENUS_CLAIM];
+  const values: unknown[] = Array.isArray(claim) ? claim : claim === undefined || claim === null ? [] : [claim];
+  return values.filter((v): v is string => typeof v === 'string' && v.length > 0);
 }
 
 // ---- Token change notifications (for React's useSyncExternalStore) ----

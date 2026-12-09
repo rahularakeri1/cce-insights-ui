@@ -7,7 +7,7 @@ const h = vi.hoisted(() => {
   const state = {
     auth: true,
     username: undefined as string | undefined,
-    /** The page keys in the current token (the user's `menu-*` roles without the prefix). */
+    /** The menu keys in the current token (its `cce_insights_menus`). */
     keys: [] as readonly string[],
     listeners: new Set<() => void>(),
     logout: undefined as unknown as ReturnType<typeof import('vitest').vi.fn>,

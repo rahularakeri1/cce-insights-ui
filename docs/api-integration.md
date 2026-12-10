@@ -145,19 +145,20 @@ export function logout(): void;             // redirect → origin + '/insights'
 
 The sidebar's pages come from the **access token**; Insights makes **no** menu call (it no longer calls
 `GET /admin/v1/me/menus`). A user's console roles (e.g. `FACILITY_ADMIN`) hold their menu keys in Keycloak;
-`cce-admin-service` copies the menus of all the user's roles onto the user, and the realm's `cce-profile` scope puts
-them into the token ([cce-admin-service architecture-overview.md §3.3](../../cce-admin-service/docs/architecture-overview.md#33-menus)):
+`cce-admin-service` copies the menus of all the user's roles onto the user, and a mapper on the `cce-insights-ui`
+client (its dedicated scope) puts them into the token ([cce-admin-service architecture-overview.md §3.3](../../cce-admin-service/docs/architecture-overview.md#33-menus)):
 
 ```json
 "realm_access":       { "roles": ["FACILITY_ADMIN"] },
-"cce_insights_menus": ["dashboard", "facilities"],
-"cce_admin_menus":    ["admin-protocols"]
+"cce_insights_menus": ["dashboard", "facilities"]
 ```
 
 - **Which claim:** `cce_insights_menus`, a list of menu keys (a single string is read as a list of one). The example
-  gives the keys `dashboard`, `facilities`. `cce_admin_menus` and a missing claim are ignored (no claim = no menus).
-- **Login client:** the claim does not depend on the client the login goes through (`VITE_KEYCLOAK_CLIENT_ID`, e.g. a
-  test copy `cce-insights-ui-menus`), as long as that client has the `cce-profile` default scope.
+  gives the keys `dashboard`, `facilities`. A missing claim means no menus. The token carries only the Insights menus;
+  the admin console's menus are in its own token.
+- **Login client:** the claim comes from a mapper on the client the login goes through (`VITE_KEYCLOAK_CLIENT_ID`). A
+  test copy such as `cce-insights-ui-menus` needs the same mapper: `cce-admin-service`'s
+  `scripts/setup-realm-attributes.py` adds it with `INSIGHTS_MENU_CLIENT` set to the copy.
 - **How a key becomes a sidebar entry:** the fixed page list `INSIGHTS_MENUS` in `src/utils/menuAccess.ts` holds each
   page's key, label, path, icon and position. The sidebar shows the pages whose key the token holds, in that list's
   order; a key with no page in the list (e.g. an admin console page) is ignored. Renaming, re-iconing or re-ordering a

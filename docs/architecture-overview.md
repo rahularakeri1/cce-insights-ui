@@ -487,7 +487,7 @@ The 7-link list above is what the sidebar shows when **auth is disabled** (local
 
 - Each menu has a key: `dashboard`, `facilities`, `compliance`, `deviations`, `patients`, `events`, `ingestion`.
 - A console role (e.g. `FACILITY_ADMIN`) holds its menu keys in the role attribute `cce_menus`; admins tick them on the admin console's Role → Menus tab. `cce-admin-service` copies the menus of all a user's roles onto the user ([cce-admin-service architecture-overview.md §3.3](../../cce-admin-service/docs/architecture-overview.md#33-menus)).
-- The realm's `cce-profile` scope puts the user's Insights menus into the access token as the claim `cce_insights_menus`. The token also carries `cce_admin_menus`, which Insights ignores.
+- A mapper on the `cce-insights-ui` client (its dedicated scope) puts the user's Insights menus into the access token as the claim `cce_insights_menus`. The admin console's menus are not in this token.
 - The fixed page list `INSIGHTS_MENUS` (`src/utils/menuAccess.ts`) gives each key its label, path, icon and position, in the order of the 7-link list above. Keys with no page there are ignored.
 
 ```

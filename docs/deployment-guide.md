@@ -108,8 +108,8 @@ The sidebar is drawn from the **login token**: Insights reads the user's menu ke
 `cce_insights_menus` and calls no other service for its menus. A deployment needs, in addition to what Insights already
 needs:
 
-- **The menu claim:** the realm's `cce-profile` client scope, with its `cce_insights_menus` mapper, as a default scope
-  of `cce-insights-ui`. `cce-admin-service`'s `scripts/setup-realm-attributes.py` adds both. A role's menus are set on
+- **The menu claim:** the `cce_insights_menus` mapper on the `cce-insights-ui` client, in its dedicated scope.
+  `cce-admin-service`'s `scripts/setup-realm-attributes.py` adds it. A role's menus are set on
   the admin console's Role → Menus tab; `cce-admin-service` copies them onto each user who holds the role
   ([cce-admin-service architecture-overview.md §3.3](../../cce-admin-service/docs/architecture-overview.md#33-menus)).
 - **Upgrading from menu roles** (`menu-<key>` client roles on `cce-insights-ui`): deploy this version after

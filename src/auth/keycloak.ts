@@ -16,7 +16,7 @@ export const authEnabled = import.meta.env.VITE_AUTH_ENABLED === 'true';
 
 /**
  * The access-token claim with the user's Insights menu keys. cce-admin-service copies the menus of all the user's roles
- * onto the user, and the realm's `cce-profile` scope puts them into the token, whatever client the login used.
+ * onto the user, and a mapper on the login client (cce-insights-ui) puts them into the token.
  */
 export const INSIGHTS_MENUS_CLAIM = 'cce_insights_menus';
 

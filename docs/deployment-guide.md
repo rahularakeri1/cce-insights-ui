@@ -110,11 +110,13 @@ needs:
 
 - **The menu claim:** the `cce_insights_menus` mapper on the `cce-insights-ui` client, in its dedicated scope.
   `cce-admin-service`'s `scripts/setup-realm-attributes.py` adds it. A role's menus are set on
-  the admin console's Role → Menus tab; `cce-admin-service` copies them onto each user who holds the role
-  ([cce-admin-service architecture-overview.md §3.3](../../cce-admin-service/docs/architecture-overview.md#33-menus)).
-- **Upgrading from menu roles** (`menu-<key>` client roles on `cce-insights-ui`): deploy this version after
-  `cce-admin-service` has re-synced the users' menu copies
-  ([cce-admin-service deployment-guide.md, Moving menus from client roles to attributes](../../cce-admin-service/docs/deployment-guide.md#moving-menus-from-client-roles-to-attributes)).
+  the admin console's Role → Menus tab; `cce-admin-service` writes them on the role's group, and Keycloak reads the user's groups
+  when it builds the token ([cce-admin-service architecture-overview.md §3.3](../../cce-admin-service/docs/architecture-overview.md#33-menus)).
+- **Upgrading from user menu copies:** deploy this version after `cce-admin-service` has moved the menus to groups
+  ([cce-admin-service deployment-guide.md, Moving menus from user copies to groups](../../cce-admin-service/docs/deployment-guide.md#moving-menus-from-user-copies-to-groups)). The claim is the same, so this
+  console needs no change.
+- **Before the mapper goes live on an existing environment,** give every existing Insights user a console role with the menus
+  they need: a user with no menus claim sees "No access". Their data access through the gateway does not change.
 - **Keycloak client `cce-insights-ui`:** valid redirect URIs and web origins for the deployed path; it already carries
   the `email` and `gateway-audience` scopes the API calls need.
 - **Access token lifespan:** a change to a role's menus shows at the user's next token renewal. With the realm's

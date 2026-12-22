@@ -486,8 +486,8 @@ Icons from `@heroicons/react`: `ChartBarIcon`, `ClipboardDocumentCheckIcon`, `Ex
 The 7-link list above is what the sidebar shows when **auth is disabled** (local demo). With login it follows the signed-in user's roles. **Keycloak decides which pages a person may see; this app's code decides how they look.**
 
 - Each menu has a key: `dashboard`, `facilities`, `compliance`, `deviations`, `patients`, `events`, `ingestion`.
-- A console role (e.g. `FACILITY_ADMIN`) holds its menu keys in the role attribute `cce_menus`; admins tick them on the admin console's Role → Menus tab. `cce-admin-service` copies the menus of all a user's roles onto the user ([cce-admin-service architecture-overview.md §3.3](../../cce-admin-service/docs/architecture-overview.md#33-menus)).
-- A mapper on the `cce-insights-ui` client (its dedicated scope) puts the user's Insights menus into the access token as the claim `cce_insights_menus`. The admin console's menus are not in this token.
+- A console role (e.g. `FACILITY_ADMIN`) has a Keycloak group of the same name that holds its menu keys as attributes; admins tick them on the admin console's Role → Menus tab, and the service writes them on the group. Users get the menus of all the groups they are in ([cce-admin-service architecture-overview.md §3.3](../../cce-admin-service/docs/architecture-overview.md#33-menus)).
+- A mapper on the `cce-insights-ui` client (its dedicated scope; a User Attribute mapper with *Aggregate attribute values* on, which reads the user's groups) puts the user's Insights menus into the access token as the claim `cce_insights_menus`. The admin console's menus are not in this token.
 - The fixed page list `INSIGHTS_MENUS` (`src/utils/menuAccess.ts`) gives each key its label, path, icon and position, in the order of the 7-link list above. Keys with no page there are ignored.
 
 ```

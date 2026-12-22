@@ -145,8 +145,8 @@ export function logout(): void;             // redirect → origin + '/insights'
 
 The sidebar's pages come from the **access token**; Insights makes **no** menu call (it no longer calls
 `GET /admin/v1/me/menus`). A user's console roles (e.g. `FACILITY_ADMIN`) hold their menu keys in Keycloak;
-`cce-admin-service` copies the menus of all the user's roles onto the user, and a mapper on the `cce-insights-ui`
-client (its dedicated scope) puts them into the token ([cce-admin-service architecture-overview.md §3.3](../../cce-admin-service/docs/architecture-overview.md#33-menus)):
+each role's menus are attributes of the role's Keycloak group, and a mapper on the `cce-insights-ui` client (its dedicated
+scope, reading the user's groups) puts the menus of all the user's groups into the token ([cce-admin-service architecture-overview.md §3.3](../../cce-admin-service/docs/architecture-overview.md#33-menus)):
 
 ```json
 "realm_access":       { "roles": ["FACILITY_ADMIN"] },
